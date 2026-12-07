@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QSet>
 #include <algorithm>
+#include "core/Money.h"
 #include "core/Reports.h"
 #include "core/Tax.h"
 
