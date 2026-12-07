@@ -19,7 +19,9 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPushButton>
+#include <QSharedPointer>
 #include <QTabWidget>
+#include <QTcpSocket>
 #include <QTextEdit>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -191,11 +193,73 @@ void TallyConnectDialog::postTallyXml(const QString& url, const QByteArray& body
                                       std::function<void(const QByteArray&, const QString&)> onDone) {
     QNetworkRequest req{QUrl(url)};
     req.setHeader(QNetworkRequest::ContentTypeHeader, "text/xml; charset=utf-8");
+    req.setRawHeader("Accept-Encoding", "identity");
+    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+    req.setTransferTimeout(60000);
     QNetworkReply* reply = m_net->post(req, body);
-    connect(reply, &QNetworkReply::finished, this, [reply, onDone]() {
+    connect(reply, &QNetworkReply::finished, this, [this, url, body, reply, onDone]() {
         const QByteArray data = reply->readAll();
         const QString err = (reply->error() == QNetworkReply::NoError) ? QString() : reply->errorString();
         reply->deleteLater();
+
+        // Fallback for TallyPrime's HTTP server when Qt's built-in gzip decoder fails
+        if (!err.isEmpty() && err.contains("Decompress", Qt::CaseInsensitive)) {
+            const QUrl u(url);
+            const QString host = u.host().isEmpty() ? QStringLiteral("localhost") : u.host();
+            const quint16 port = quint16(u.port(9000));
+            const QString path = u.path().isEmpty() ? QStringLiteral("/") : u.path();
+
+            auto* sock = new QTcpSocket(this);
+            auto rawBuf = QSharedPointer<QByteArray>::create();
+            connect(sock, &QTcpSocket::connected, this, [sock, host, port, path, body]() {
+                QByteArray httpReq =
+                    "POST " + path.toUtf8() + " HTTP/1.1\r\n"
+                    "Host: " + host.toUtf8() + ":" + QByteArray::number(port) + "\r\n"
+                    "Content-Type: text/xml; charset=utf-8\r\n"
+                    "Accept-Encoding: identity\r\n"
+                    "Connection: close\r\n"
+                    "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body;
+                sock->write(httpReq);
+            });
+            connect(sock, &QTcpSocket::readyRead, this, [sock, rawBuf]() {
+                rawBuf->append(sock->readAll());
+            });
+            connect(sock, &QTcpSocket::disconnected, this, [sock, rawBuf, onDone]() {
+                sock->deleteLater();
+                const int sep = rawBuf->indexOf("\r\n\r\n");
+                if (sep < 0) {
+                    onDone({}, tr("Empty or invalid HTTP response from TallyPrime."));
+                    return;
+                }
+                const QByteArray hdr = rawBuf->left(sep).toLower();
+                QByteArray payload = rawBuf->mid(sep + 4);
+                if (hdr.contains("transfer-encoding: chunked")) {
+                    QByteArray decoded;
+                    int pos = 0;
+                    while (pos < payload.size()) {
+                        const int crlf = payload.indexOf("\r\n", pos);
+                        if (crlf < 0) break;
+                        bool ok = false;
+                        const int chunkLen = payload.mid(pos, crlf - pos).trimmed().toInt(&ok, 16);
+                        if (!ok || chunkLen <= 0) break;
+                        pos = crlf + 2;
+                        decoded.append(payload.mid(pos, chunkLen));
+                        pos += chunkLen + 2;
+                    }
+                    if (!decoded.isEmpty()) payload = decoded;
+                }
+                onDone(payload, QString());
+            });
+            connect(sock, &QTcpSocket::errorOccurred, this, [sock, rawBuf, onDone](QAbstractSocket::SocketError) {
+                if (rawBuf->isEmpty()) {
+                    const QString serr = sock->errorString();
+                    sock->deleteLater();
+                    onDone({}, serr);
+                }
+            });
+            sock->connectToHost(host, port);
+            return;
+        }
         onDone(data, err);
     });
 }
