@@ -1,0 +1,183 @@
+#include "ui/ReportScreen.h"
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPageSize>
+#include <QPdfWriter>
+#include <QTableWidget>
+#include <QTextDocument>
+#include <QVBoxLayout>
+#include "core/FinancialYear.h"
+#include "core/Money.h"
+#include "storage/CompanySession.h"
+
+ReportScreen::ReportScreen(storage::CompanySession* session, QWidget* parent) : Screen(parent), m_session(session) {
+    auto* l = new QVBoxLayout(this);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(0);
+    m_subtitle = new QLabel;
+    m_subtitle->setObjectName("reportSubtitle");
+    l->addWidget(m_subtitle);
+
+    m_table = new QTableWidget;
+    m_table->setFrameShape(QFrame::NoFrame);
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectItems);
+    m_table->setShowGrid(false);
+    m_table->verticalHeader()->hide();
+    l->addWidget(m_table, 1);
+
+    connect(m_table, &QTableWidget::itemActivated, this, [this](QTableWidgetItem* it) {
+        const QString t = it->data(Qt::UserRole).toString();
+        if (!t.isEmpty()) drill(t);
+    });
+}
+
+QList<ButtonSpec> ReportScreen::buttons() {
+    QList<ButtonSpec> b = extraButtons();
+    b.push_back(ButtonSpec{"F2", tr("Period"), QKeySequence("F2"), [this] { choosePeriod(); }});
+    b.push_back(ButtonSpec{"Alt+E", tr("Export"), QKeySequence("Alt+E"), [this] { exportReport(); }});
+    b.push_back(ButtonSpec{"Esc", tr("Quit"), QKeySequence(), [this] { emit closeRequested(); }});
+    return b;
+}
+
+void ReportScreen::onShown() {
+    reload();
+    m_table->setFocus();
+    if (m_table->rowCount() > 0 && !m_table->currentItem()) m_table->setCurrentCell(0, 0);
+}
+
+core::Books ReportScreen::loadBooks() {
+    if (!m_session->periodFrom.isValid() || !m_session->periodTo.isValid()) {
+        const int y = core::fyStartYear(QDate::currentDate());
+        m_session->periodFrom = QDate(y, 4, 1);
+        m_session->periodTo = QDate(y + 1, 3, 31);
+    }
+    m_subtitle->setText(QString("%1     |     %2  to  %3")
+        .arg(m_session->manifest().companyName, m_session->periodFrom.toString("d-MMM-yyyy"), m_session->periodTo.toString("d-MMM-yyyy")));
+    return core::Books::load(m_session->groups(), m_session->ledgers(), m_session->vouchers(),
+                             m_session->periodFrom, m_session->periodTo,
+                             &m_session->stockGroups(), &m_session->units(), &m_session->stockItems(),
+                             &m_session->godowns(), &m_session->costCentres());
+}
+
+void ReportScreen::setHeaders(const QStringList& labels, const QVector<int>& stretchColumns) {
+    m_table->clear();
+    m_table->setRowCount(0);
+    m_table->setColumnCount(labels.size());
+    m_table->setHorizontalHeaderLabels(labels);
+    auto* h = m_table->horizontalHeader();
+    h->setHighlightSections(false);
+    for (int c = 0; c < labels.size(); ++c)
+        h->setSectionResizeMode(c, stretchColumns.contains(c) ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+}
+
+QTableWidgetItem* ReportScreen::put(int row, int col, const QString& text, bool bold, bool right, const QString& target) {
+    auto* it = new QTableWidgetItem(text);
+    if (bold) { QFont f = it->font(); f.setBold(true); it->setFont(f); }
+    if (right) it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    if (!target.isEmpty()) it->setData(Qt::UserRole, target);
+    m_table->setItem(row, col, it);
+    return it;
+}
+
+QString ReportScreen::amountText(core::Paise p) const { return p == 0 ? QString() : core::formatRupees(p); }
+
+// ---------------------------------------------------------------- period (F2)
+void ReportScreen::choosePeriod() {
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Change Period"));
+    auto* form = new QFormLayout(&dlg);
+    auto* from = new QLineEdit(m_session->periodFrom.toString("dd-MM-yyyy"));
+    auto* to = new QLineEdit(m_session->periodTo.toString("dd-MM-yyyy"));
+    form->addRow(tr("From"), from);
+    form->addRow(tr("To"), to);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    from->selectAll();
+    while (dlg.exec() == QDialog::Accepted) {
+        QDate a, b;
+        if (!core::parseVoucherDate(from->text(), m_session->periodFrom, &a) ||
+            !core::parseVoucherDate(to->text(), m_session->periodTo, &b)) {
+            QMessageBox::warning(this, tr("Change Period"), tr("Enter valid dates, e.g. 01-04-2026."));
+            continue;
+        }
+        if (a > b) { QMessageBox::warning(this, tr("Change Period"), tr("The start date must not be after the end date.")); continue; }
+        m_session->periodFrom = a;
+        m_session->periodTo = b;
+        reload();
+        m_table->setFocus();
+        return;
+    }
+}
+
+// ---------------------------------------------------------------- export (Alt+E)
+void ReportScreen::exportReport() {
+    QString filter;
+    QString path = QFileDialog::getSaveFileName(this, tr("Export report"), title() + ".pdf",
+                                                tr("PDF (*.pdf);;CSV for Excel (*.csv)"), &filter);
+    if (path.isEmpty()) return;
+    const bool wantCsv = path.endsWith(".csv", Qt::CaseInsensitive) ||
+                         (!path.endsWith(".pdf", Qt::CaseInsensitive) && filter.startsWith("CSV"));
+    if (wantCsv && !path.endsWith(".csv", Qt::CaseInsensitive)) path += ".csv";
+    if (!wantCsv && !path.endsWith(".pdf", Qt::CaseInsensitive)) path += ".pdf";
+
+    const int cols = m_table->columnCount(), rows = m_table->rowCount();
+    auto cell = [&](int r, int c) { auto* it = m_table->item(r, c); return it ? it->text() : QString(); };
+    const QString heading = title() + " - " + m_session->manifest().companyName;
+    const QString period = m_session->periodFrom.toString("d-MMM-yyyy") + " to " + m_session->periodTo.toString("d-MMM-yyyy");
+
+    if (wantCsv) {
+        auto esc = [](QString s) { s.replace('"', "\"\""); return "\"" + s + "\""; };
+        QByteArray out("\xEF\xBB\xBF");                       // UTF-8 BOM so Excel reads it correctly
+        out += (esc(heading) + "\n" + esc(period) + "\n\n").toUtf8();
+        QStringList head;
+        for (int c = 0; c < cols; ++c) head << esc(m_table->horizontalHeaderItem(c)->text());
+        out += (head.join(",") + "\n").toUtf8();
+        for (int r = 0; r < rows; ++r) {
+            QStringList line;
+            for (int c = 0; c < cols; ++c) line << esc(cell(r, c));
+            out += (line.join(",") + "\n").toUtf8();
+        }
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(out) != out.size()) {
+            QMessageBox::warning(this, tr("Export"), tr("Could not write the file."));
+            return;
+        }
+    } else {
+        QString html = "<h2>" + heading.toHtmlEscaped() + "</h2><p>" + period.toHtmlEscaped() +
+                       "</p><table border='1' cellspacing='0' cellpadding='4' width='100%'><tr>";
+        for (int c = 0; c < cols; ++c) html += "<th bgcolor='#dfe9ee'>" + m_table->horizontalHeaderItem(c)->text().toHtmlEscaped() + "</th>";
+        html += "</tr>";
+        for (int r = 0; r < rows; ++r) {
+            html += "<tr>";
+            for (int c = 0; c < cols; ++c) {
+                auto* it = m_table->item(r, c);
+                const bool bold = it && it->font().bold();
+                const bool right = it && (it->textAlignment() & Qt::AlignRight);
+                QString t = cell(r, c).toHtmlEscaped();
+                if (t.isEmpty()) t = "&nbsp;";
+                if (bold) t = "<b>" + t + "</b>";
+                html += QString("<td align='%1'>%2</td>").arg(right ? "right" : "left", t);
+            }
+            html += "</tr>";
+        }
+        html += "</table>";
+        QTextDocument doc;
+        doc.setHtml(html);
+        QPdfWriter pdf(path);
+        pdf.setPageSize(QPageSize(QPageSize::A4));
+        pdf.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
+        doc.print(&pdf);
+    }
+    QMessageBox::information(this, tr("Export"), tr("Saved: %1").arg(path));
+}
