@@ -18,6 +18,7 @@
 #include "core/GstExport.h"
 #include "core/Money.h"
 #include "core/Reports.h"
+#include "core/Tax.h"
 #include "storage/CompanySession.h"
 #include "ui/GstOnlineDialog.h"
 #include "ui/ReportScreens.h"
