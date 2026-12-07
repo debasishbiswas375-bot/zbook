@@ -1,0 +1,464 @@
+#include "ui/ExtendedReports.h"
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
+#include "core/FinancialYear.h"
+#include "core/Money.h"
+#include "core/Reports.h"
+#include "storage/CompanySession.h"
+#include "ui/ReportScreens.h"
+#include "ui/VoucherScreen.h"
+
+// ================================================================ Stock Summary
+StockSummaryScreen::StockSummaryScreen(storage::CompanySession* s, const QString& groupId, QWidget* parent)
+    : ReportScreen(s, parent), m_group(groupId) {}
+
+QString StockSummaryScreen::title() const {
+    if (m_group.isEmpty()) return tr("Stock Summary");
+    core::StockGroup sg;
+    return m_session->stockGroups().find(m_group, &sg) ? tr("Stock Summary - %1").arg(sg.name) : tr("Stock Summary");
+}
+
+void StockSummaryScreen::reload() {
+    const core::Books b = loadBooks();
+    const auto rows = core::stockSummary(b, m_group);
+    setHeaders({tr("Particulars"), tr("Opening Qty"), tr("Opening Val"),
+                tr("Inwards Qty"), tr("Inwards Val"),
+                tr("Outwards Qty"), tr("Outwards Val"),
+                tr("Closing Qty"), tr("Rate"), tr("Closing Value")}, {0});
+    m_table->setRowCount(rows.size() + 1);
+
+    core::Paise openV = 0, inV = 0, outV = 0, closeV = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        auto qStr = [&](core::MilliQty q) {
+            return (r.isGroup || q == 0) ? QString() : core::formatQty(q, r.decimals, r.unitSymbol);
+        };
+        put(i, 0, r.text, r.bold, false, r.target);
+        put(i, 1, qStr(r.openQty), r.bold, true, r.target);
+        put(i, 2, amountText(r.openVal), r.bold, true, r.target);
+        put(i, 3, qStr(r.inQty), r.bold, true, r.target);
+        put(i, 4, amountText(r.inVal), r.bold, true, r.target);
+        put(i, 5, qStr(r.outQty), r.bold, true, r.target);
+        put(i, 6, amountText(r.outVal), r.bold, true, r.target);
+        put(i, 7, qStr(r.closeQty), r.bold, true, r.target);
+        put(i, 8, (r.isGroup || r.closeRate == 0) ? QString() : core::formatRupees(r.closeRate), r.bold, true, r.target);
+        put(i, 9, amountText(r.closeVal), r.bold, true, r.target);
+        openV += r.openVal; inV += r.inVal; outV += r.outVal; closeV += r.closeVal;
+    }
+    const int t = rows.size();
+    put(t, 0, tr("Grand Total"), true);
+    put(t, 2, core::formatRupees(openV), true, true);
+    put(t, 4, core::formatRupees(inV), true, true);
+    put(t, 6, core::formatRupees(outV), true, true);
+    put(t, 9, core::formatRupees(closeV), true, true);
+}
+
+void StockSummaryScreen::drill(const QString& target) {
+    if (target.startsWith("stkgrp:"))    emit openScreen(new StockSummaryScreen(m_session, target.mid(7)));
+    else if (target.startsWith("item:")) emit openScreen(new StockItemVouchersScreen(m_session, target.mid(5)));
+}
+
+// ================================================================ Stock Item Vouchers
+StockItemVouchersScreen::StockItemVouchersScreen(storage::CompanySession* s, const QString& itemId, QWidget* parent)
+    : ReportScreen(s, parent), m_itemId(itemId) {}
+
+QString StockItemVouchersScreen::title() const {
+    core::StockItem it;
+    return m_session->stockItems().find(m_itemId, &it) ? tr("Stock Vouchers - %1").arg(it.name) : tr("Stock Vouchers");
+}
+
+void StockItemVouchersScreen::reload() {
+    const core::Books b = loadBooks();
+    const core::StockTotals st = b.stockTotals.value(m_itemId);
+    const auto lines = core::stockItemAccount(b, m_itemId);
+    m_vouchers.clear();
+    for (const core::Voucher& v : b.periodVouchers) m_vouchers.insert(v.id, v);
+
+    setHeaders({tr("Date"), tr("Particulars"), tr("Vch Type"), tr("Vch No."),
+                tr("In Qty"), tr("In Value"), tr("Out Qty"), tr("Out Value"),
+                tr("Closing Qty"), tr("Closing Value")}, {1});
+    m_table->setRowCount(lines.size() + 2);
+
+    auto qFmt = [&](core::MilliQty q) { return q == 0 ? QString() : core::formatQty(q, st.decimals, st.unitSymbol); };
+
+    put(0, 1, tr("Opening Balance"), true);
+    put(0, 8, qFmt(st.openQty), true, true);
+    put(0, 9, amountText(st.openVal), true, true);
+
+    for (int i = 0; i < lines.size(); ++i) {
+        const auto& l = lines[i];
+        const QString tgt = "voucher:" + l.voucherId;
+        put(i + 1, 0, l.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i + 1, 1, l.particulars, false, false, tgt);
+        put(i + 1, 2, l.vchType, false, false, tgt);
+        put(i + 1, 3, QString::number(l.number), false, true, tgt);
+        put(i + 1, 4, qFmt(l.inQty), false, true, tgt);
+        put(i + 1, 5, amountText(l.inVal), false, true, tgt);
+        put(i + 1, 6, qFmt(l.outQty), false, true, tgt);
+        put(i + 1, 7, amountText(l.outVal), false, true, tgt);
+        put(i + 1, 8, core::formatQty(l.closeQty, st.decimals, st.unitSymbol), false, true, tgt);
+        put(i + 1, 9, core::formatRupees(l.closeVal), false, true, tgt);
+    }
+
+    const int tot = lines.size() + 1;
+    put(tot, 1, tr("Closing Balance"), true);
+    put(tot, 4, qFmt(st.inQty), true, true);
+    put(tot, 5, amountText(st.inVal), true, true);
+    put(tot, 6, qFmt(st.outQty), true, true);
+    put(tot, 7, amountText(st.outVal), true, true);
+    put(tot, 8, core::formatQty(st.closeQty(), st.decimals, st.unitSymbol), true, true);
+    put(tot, 9, core::formatRupees(st.closeVal()), true, true);
+}
+
+void StockItemVouchersScreen::drill(const QString& target) {
+    if (!target.startsWith("voucher:")) return;
+    const auto it = m_vouchers.constFind(target.mid(8));
+    if (it != m_vouchers.constEnd()) emit openScreen(new VoucherScreen(m_session, *it));
+}
+
+// ================================================================ GSTR-1
+void Gstr1Screen::reload() {
+    const core::Books b = loadBooks();
+    const auto rows = core::gstr1Report(b);
+    m_vouchers.clear();
+    for (const core::Voucher& v : b.periodVouchers) m_vouchers.insert(v.id, v);
+
+    setHeaders({tr("Table"), tr("Date"), tr("Particulars (Party)"), tr("GSTIN"), tr("Vch Type"), tr("Vch No."),
+                tr("Taxable"), tr("IGST"), tr("CGST"), tr("SGST"), tr("Invoice Value")}, {2});
+    m_table->setRowCount(rows.size() + 1);
+
+    core::Paise taxb = 0, ig = 0, cg = 0, sg = 0, tot = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        const QString tgt = "voucher:" + r.voucherId;
+        const int sign = (r.vchType == "CreditNote") ? -1 : 1;
+        put(i, 0, r.section, false, false, tgt);
+        put(i, 1, r.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 2, r.partyName, false, false, tgt);
+        put(i, 3, r.partyGstin, false, false, tgt);
+        put(i, 4, r.vchType, false, false, tgt);
+        put(i, 5, QString::number(r.number), false, true, tgt);
+        put(i, 6, core::formatRupees(sign * r.taxable), false, true, tgt);
+        put(i, 7, core::formatRupees(sign * r.igst), false, true, tgt);
+        put(i, 8, core::formatRupees(sign * r.cgst), false, true, tgt);
+        put(i, 9, core::formatRupees(sign * r.sgst), false, true, tgt);
+        put(i, 10, core::formatRupees(sign * r.invoiceTotal), false, true, tgt);
+        taxb += sign * r.taxable; ig += sign * r.igst; cg += sign * r.cgst; sg += sign * r.sgst; tot += sign * r.invoiceTotal;
+    }
+    const int t = rows.size();
+    put(t, 2, tr("Net Outward Total"), true);
+    put(t, 6, core::formatRupees(taxb), true, true);
+    put(t, 7, core::formatRupees(ig), true, true);
+    put(t, 8, core::formatRupees(cg), true, true);
+    put(t, 9, core::formatRupees(sg), true, true);
+    put(t, 10, core::formatRupees(tot), true, true);
+}
+
+void Gstr1Screen::drill(const QString& target) {
+    if (!target.startsWith("voucher:")) return;
+    const auto it = m_vouchers.constFind(target.mid(8));
+    if (it != m_vouchers.constEnd()) emit openScreen(new VoucherScreen(m_session, *it));
+}
+
+// ================================================================ GSTR-3B
+void Gstr3bScreen::reload() {
+    const core::Books b = loadBooks();
+    const auto rows = core::gstr3bReport(b);
+    setHeaders({tr("Table"), tr("Nature of Supplies"), tr("Taxable Value"), tr("IGST"), tr("CGST"), tr("SGST")}, {1});
+    m_table->setRowCount(rows.size());
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        put(i, 0, r.tableRef, r.bold);
+        put(i, 1, r.description, r.bold);
+        put(i, 2, r.tableRef == "6.1" ? QString() : core::formatRupees(r.taxable), r.bold, true);
+        put(i, 3, core::formatRupees(r.igst), r.bold, true);
+        put(i, 4, core::formatRupees(r.cgst), r.bold, true);
+        put(i, 5, core::formatRupees(r.sgst), r.bold, true);
+    }
+}
+
+// ================================================================ HSN Summary
+void HsnSummaryScreen::reload() {
+    const core::Books b = loadBooks();
+    const auto rows = core::hsnSummary(b);
+    setHeaders({tr("HSN / SAC"), tr("Description"), tr("UQC"), tr("Total Qty"),
+                tr("Taxable Value"), tr("IGST"), tr("CGST"), tr("SGST"), tr("Total Tax")}, {1});
+    m_table->setRowCount(rows.size() + 1);
+    core::Paise taxb = 0, ig = 0, cg = 0, sg = 0, tot = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        put(i, 0, r.hsn);
+        put(i, 1, r.description);
+        put(i, 2, r.uqc);
+        put(i, 3, core::formatQty(r.totalQty, r.decimals), false, true);
+        put(i, 4, core::formatRupees(r.taxable), false, true);
+        put(i, 5, core::formatRupees(r.igst), false, true);
+        put(i, 6, core::formatRupees(r.cgst), false, true);
+        put(i, 7, core::formatRupees(r.sgst), false, true);
+        put(i, 8, core::formatRupees(r.totalTax()), false, true);
+        taxb += r.taxable; ig += r.igst; cg += r.cgst; sg += r.sgst; tot += r.totalTax();
+    }
+    const int t = rows.size();
+    put(t, 1, tr("Total"), true);
+    put(t, 4, core::formatRupees(taxb), true, true);
+    put(t, 5, core::formatRupees(ig), true, true);
+    put(t, 6, core::formatRupees(cg), true, true);
+    put(t, 7, core::formatRupees(sg), true, true);
+    put(t, 8, core::formatRupees(tot), true, true);
+}
+
+// ================================================================ Outstandings
+OutstandingScreen::OutstandingScreen(storage::CompanySession* s, bool receivables, QWidget* parent)
+    : ReportScreen(s, parent), m_receivables(receivables) {}
+
+QList<ButtonSpec> OutstandingScreen::extraButtons() {
+    return {
+        ButtonSpec{"F4", m_receivables ? tr("Payables") : tr("Receivables"), QKeySequence("F4"), [this] {
+            m_receivables = !m_receivables;
+            emit chromeChanged();
+            reload();
+        }},
+    };
+}
+
+void OutstandingScreen::reload() {
+    const core::Books b = loadBooks();
+    const auto rows = core::outstandingBills(b, m_receivables);
+    setHeaders({tr("Date"), tr("Ref. No."), tr("Party's Name"), tr("Opening Amount"), tr("Pending Amount"), tr("Age (Days)")}, {2});
+    m_table->setRowCount(rows.size() + 1);
+    core::Paise openTot = 0, pendTot = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        const QString tgt = "ledger:" + r.partyId;
+        put(i, 0, r.billDate.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 1, r.refName, false, false, tgt);
+        put(i, 2, r.partyName, false, false, tgt);
+        put(i, 3, core::formatRupees(r.openingAmount), false, true, tgt);
+        put(i, 4, core::formatRupees(r.pendingAmount), false, true, tgt);
+        put(i, 5, QString::number(qMax(0, r.ageDays)), false, true, tgt);
+        openTot += r.openingAmount;
+        pendTot += r.pendingAmount;
+    }
+    const int t = rows.size();
+    put(t, 2, tr("Total Pending"), true);
+    put(t, 3, core::formatRupees(openTot), true, true);
+    put(t, 4, core::formatRupees(pendTot), true, true);
+}
+
+void OutstandingScreen::drill(const QString& target) {
+    if (target.startsWith("ledger:")) emit openScreen(new LedgerAccountScreen(m_session, target.mid(7)));
+}
+
+// ================================================================ Cash Flow & Funds Flow
+FlowStatementScreen::FlowStatementScreen(storage::CompanySession* s, bool fundsFlowMode, QWidget* parent)
+    : ReportScreen(s, parent), m_fundsFlow(fundsFlowMode) {}
+
+void FlowStatementScreen::reload() {
+    const core::Books b = loadBooks();
+    const core::TwoSided ts = m_fundsFlow ? core::fundsFlow(b) : core::cashFlow(b);
+    setHeaders({m_fundsFlow ? tr("Sources of Funds") : tr("Inflow"), tr("Amount"),
+                m_fundsFlow ? tr("Application of Funds") : tr("Outflow"), tr("Amount")}, {0, 2});
+    const int n = qMax(ts.left.size(), ts.right.size());
+    m_table->setRowCount(n);
+    for (int i = 0; i < n; ++i) {
+        if (i < ts.left.size() && !ts.left[i].blank) {
+            const auto& r = ts.left[i];
+            put(i, 0, r.text, r.bold, false, r.target);
+            put(i, 1, core::formatRupees(r.amount), r.bold, true, r.target);
+        }
+        if (i < ts.right.size() && !ts.right[i].blank) {
+            const auto& r = ts.right[i];
+            put(i, 2, r.text, r.bold, false, r.target);
+            put(i, 3, core::formatRupees(r.amount), r.bold, true, r.target);
+        }
+    }
+}
+
+void FlowStatementScreen::drill(const QString& target) {
+    if (target.startsWith("group:")) emit openScreen(new TrialBalanceScreen(m_session, target.mid(6)));
+}
+
+// ================================================================ Bank Reconciliation
+BankReconScreen::BankReconScreen(storage::CompanySession* s, QWidget* parent) : Screen(parent), m_session(s) {
+    auto* l = new QVBoxLayout(this);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(0);
+
+    auto* top = new QWidget;
+    top->setObjectName("reportSubtitle");
+    auto* th = new QHBoxLayout(top);
+    th->setContentsMargins(14, 6, 14, 6);
+    th->addWidget(new QLabel(tr("Bank Account:")));
+    m_bankCombo = new QComboBox;
+    m_bankCombo->setMinimumWidth(240);
+    th->addWidget(m_bankCombo);
+    th->addSpacing(20);
+    m_subtitle = new QLabel;
+    th->addWidget(m_subtitle, 1);
+    l->addWidget(top);
+
+    m_table = new QTableWidget;
+    m_table->setFrameShape(QFrame::NoFrame);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setShowGrid(true);
+    m_table->verticalHeader()->hide();
+    l->addWidget(m_table, 1);
+
+    m_summary = new QLabel;
+    m_summary->setObjectName("reportSubtitle");
+    m_summary->setContentsMargins(14, 8, 14, 8);
+    l->addWidget(m_summary);
+
+    connect(m_bankCombo, &QComboBox::currentIndexChanged, this, [this](int) { reload(); });
+}
+
+QList<ButtonSpec> BankReconScreen::buttons() {
+    return {
+        ButtonSpec{"Ctrl+A", tr("Save BRS"), QKeySequence("Ctrl+A"), [this] { saveBankDates(); }},
+        ButtonSpec{"F2",     tr("Period"),   QKeySequence("F2"),     [this] { changePeriod(); }},
+        ButtonSpec{"Esc",    tr("Quit"),     QKeySequence(),         [this] { emit closeRequested(); }},
+    };
+}
+
+void BankReconScreen::onShown() {
+    loadBanks();
+    reload();
+    m_table->setFocus();
+}
+
+void BankReconScreen::loadBanks() {
+    const QString prevId = m_bankCombo->currentData().toString();
+    m_bankCombo->blockSignals(true);
+    m_bankCombo->clear();
+    m_banks.clear();
+    for (const core::Ledger& l : m_session->ledgers().list()) {
+        if (l.groupId == "grp.bank" || l.groupId == "grp.bankod") {
+            m_banks.push_back(l);
+            m_bankCombo->addItem(l.name, l.id);
+        }
+    }
+    const int idx = m_bankCombo->findData(prevId);
+    if (idx >= 0) m_bankCombo->setCurrentIndex(idx);
+    m_bankCombo->blockSignals(false);
+}
+
+void BankReconScreen::reload() {
+    if (!m_session->periodFrom.isValid() || !m_session->periodTo.isValid()) {
+        const int y = core::fyStartYear(QDate::currentDate());
+        m_session->periodFrom = QDate(y, 4, 1);
+        m_session->periodTo = QDate(y + 1, 3, 31);
+    }
+    m_subtitle->setText(QString("%1   |   %2  to  %3   (Type Bank Date as dd-MM-yyyy, then press Ctrl+A to save)")
+        .arg(m_session->manifest().companyName,
+             m_session->periodFrom.toString("d-MMM-yyyy"),
+             m_session->periodTo.toString("d-MMM-yyyy")));
+
+    m_table->clear();
+    m_table->setRowCount(0);
+    m_voucherIds.clear();
+    m_voucherDates.clear();
+
+    const QString bankId = m_bankCombo->currentData().toString();
+    if (bankId.isEmpty()) {
+        m_table->setColumnCount(1);
+        m_table->setHorizontalHeaderLabels({tr("No Bank Accounts found (Create a ledger under Bank Accounts)")});
+        m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+        m_summary->setText(tr("Create a ledger under Bank Accounts or Bank OD A/c first."));
+        return;
+    }
+
+    const core::Books b = core::Books::load(m_session->groups(), m_session->ledgers(), m_session->vouchers(),
+                                          m_session->periodFrom, m_session->periodTo);
+    const core::BrsReport rep = core::bankReconciliation(b, bankId);
+
+    m_table->setColumnCount(7);
+    m_table->setHorizontalHeaderLabels({tr("Date"), tr("Particulars"), tr("Vch Type"), tr("Vch No."),
+                                        tr("Debit"), tr("Credit"), tr("Bank Date (dd-MM-yyyy)")});
+    auto* h = m_table->horizontalHeader();
+    h->setSectionResizeMode(1, QHeaderView::Stretch);
+    for (int c : {0, 2, 3, 4, 5, 6}) h->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+
+    m_table->setRowCount(rep.lines.size());
+    for (int i = 0; i < rep.lines.size(); ++i) {
+        const auto& ln = rep.lines[i];
+        m_voucherIds.push_back(ln.voucherId);
+        m_voucherDates.push_back(ln.date);
+
+        auto roItem = [&](const QString& txt, bool right = false) {
+            auto* it = new QTableWidgetItem(txt);
+            it->setFlags(it->flags() & ~Qt::ItemIsEditable);
+            if (right) it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            return it;
+        };
+        m_table->setItem(i, 0, roItem(ln.date.toString("dd-MM-yyyy")));
+        m_table->setItem(i, 1, roItem(ln.particulars));
+        m_table->setItem(i, 2, roItem(ln.vchType));
+        m_table->setItem(i, 3, roItem(QString::number(ln.number), true));
+        m_table->setItem(i, 4, roItem(ln.debit ? core::formatRupees(ln.debit) : QString(), true));
+        m_table->setItem(i, 5, roItem(ln.credit ? core::formatRupees(ln.credit) : QString(), true));
+
+        auto* bd = new QTableWidgetItem(ln.bankDate.isValid() ? ln.bankDate.toString("dd-MM-yyyy") : QString());
+        bd->setFlags(bd->flags() | Qt::ItemIsEditable);
+        m_table->setItem(i, 6, bd);
+    }
+
+    m_summary->setText(tr("Balance as per Company Books: %1     |     Amounts not reflected in Bank: +%2 Cr / -%3 Dr     |     Balance as per Bank: %4")
+        .arg(core::formatBalance(rep.balanceAsPerBooks),
+             core::formatRupees(rep.unclearedPayments),
+             core::formatRupees(rep.unclearedDeposits),
+             core::formatBalance(rep.balanceAsPerBank())));
+}
+
+void BankReconScreen::saveBankDates() {
+    if (m_voucherIds.isEmpty()) return;
+    for (int i = 0; i < m_table->rowCount(); ++i) {
+        const QString txt = m_table->item(i, 6) ? m_table->item(i, 6)->text().trimmed() : QString();
+        QDate bd;
+        if (!txt.isEmpty() && !core::parseVoucherDate(txt, m_voucherDates[i], &bd)) {
+            QMessageBox::warning(this, title(), tr("Row %1: invalid bank date \"%2\".").arg(i + 1).arg(txt));
+            m_table->setCurrentCell(i, 6);
+            return;
+        }
+        QString err;
+        if (!m_session->vouchers().updateBankDate(m_voucherIds[i], m_voucherDates[i], bd, &err)) {
+            QMessageBox::warning(this, title(), err);
+            return;
+        }
+    }
+    reload();
+    QMessageBox::information(this, title(), tr("Bank reconciliation dates saved."));
+}
+
+void BankReconScreen::changePeriod() {
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Change Period"));
+    auto* form = new QFormLayout(&dlg);
+    auto* from = new QLineEdit(m_session->periodFrom.toString("dd-MM-yyyy"));
+    auto* to   = new QLineEdit(m_session->periodTo.toString("dd-MM-yyyy"));
+    form->addRow(tr("From"), from);
+    form->addRow(tr("To"), to);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    QDate f, t;
+    if (!core::parseVoucherDate(from->text(), m_session->periodFrom, &f) ||
+        !core::parseVoucherDate(to->text(), m_session->periodTo, &t) || f > t) {
+        QMessageBox::warning(this, title(), tr("Enter valid From and To dates (From <= To)."));
+        return;
+    }
+    m_session->periodFrom = f;
+    m_session->periodTo = t;
+    reload();
+}
