@@ -450,10 +450,12 @@ TallyImportResult importTallyXml(storage::CompanySession& session, const QByteAr
         l.gstRateBp = pl.gstRateBp;
         if (l.groupId == "grp.taxes") {
             const QString dh = pl.taxDutyHead.toLower();
-            if (dh.contains("central") || pl.name.contains("CGST", Qt::CaseInsensitive)) l.taxKind = "CGST";
-            else if (dh.contains("state") || pl.name.contains("SGST", Qt::CaseInsensitive)) l.taxKind = "SGST";
-            else if (dh.contains("integrated") || pl.name.contains("IGST", Qt::CaseInsensitive)) l.taxKind = "IGST";
-            else if (dh.contains("tds") || pl.name.contains("TDS", Qt::CaseInsensitive)) l.taxKind = "TDS";
+            QString compactName = pl.name;
+            compactName.remove(' ');
+            if (dh.contains("central") || compactName.contains("CGST", Qt::CaseInsensitive)) l.taxKind = "CGST";
+            else if (dh.contains("state") || compactName.contains("SGST", Qt::CaseInsensitive)) l.taxKind = "SGST";
+            else if (dh.contains("integrated") || compactName.contains("IGST", Qt::CaseInsensitive)) l.taxKind = "IGST";
+            else if (dh.contains("tds") || compactName.contains("TDS", Qt::CaseInsensitive)) l.taxKind = "TDS";
             if (pl.name.contains("Input", Qt::CaseInsensitive)) l.taxDir = "Input";
             else if (!l.taxKind.isEmpty() && l.taxKind != "TDS") l.taxDir = "Output";
         }

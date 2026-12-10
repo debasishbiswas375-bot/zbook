@@ -24,18 +24,20 @@ inline bool ledgerAllowed(const QString& type, bool isDebit, const QString& g) {
     if (type == "Contra")  return cb;
     if (type == "Payment") return isDebit ? !cb : (cb || g == "grp.taxes");
     if (type == "Receipt") return isDebit ? (cb || g == "grp.loansadv") : !cb;
+    const bool invAdj = (g == "grp.taxes" || g == "grp.indirectinc" || g == "grp.directinc" ||
+                         g == "grp.indirectexp" || g == "grp.directexp");
     if (type == "Sales")
-        return isDebit ? (g == "grp.debtors" || cb)
-                       : (g == "grp.sales" || g == "grp.taxes" || g == "grp.indirectinc" || g == "grp.directinc");
+        return isDebit ? (g == "grp.debtors" || cb || invAdj)
+                       : (g == "grp.sales" || invAdj);
     if (type == "Purchase")
-        return isDebit ? (g == "grp.purchase" || g == "grp.taxes" || g == "grp.directexp" || g == "grp.indirectexp")
-                       : (g == "grp.creditors" || cb);
+        return isDebit ? (g == "grp.purchase" || invAdj)
+                       : (g == "grp.creditors" || cb || invAdj);
     if (type == "CreditNote")
-        return isDebit ? (g == "grp.sales" || g == "grp.taxes" || g == "grp.indirectinc" || g == "grp.directinc")
-                       : (g == "grp.debtors" || cb);
+        return isDebit ? (g == "grp.sales" || invAdj)
+                       : (g == "grp.debtors" || cb || invAdj);
     if (type == "DebitNote")
-        return isDebit ? (g == "grp.creditors" || cb)
-                       : (g == "grp.purchase" || g == "grp.taxes" || g == "grp.directexp" || g == "grp.indirectexp");
+        return isDebit ? (g == "grp.creditors" || cb || invAdj)
+                       : (g == "grp.purchase" || invAdj);
     return true;
 }
 

@@ -44,8 +44,47 @@ const char* kRowIdx = "zRow";
 enum Role {
     RSide = 0, RLedger = 1, RAmount = 2,
     RDate = 10, RNarration = 11, RSupply = 12, RRefNo = 13,
-    RItemParty = 20, RItemAccount = 21, RItemName = 22, RItemQty = 23, RItemRate = 24, RItemDisc = 25, RItemAmount = 26
+    RItemParty = 20, RItemAccount = 21, RItemName = 22, RItemQty = 23, RItemRate = 24, RItemDisc = 25, RItemAmount = 26,
+    RItemExtraLedger = 27, RItemExtraAmount = 28
 };
+
+QString detectGstKind(const core::Ledger* l) {
+    if (!l) return {};
+    if (!l->taxKind.isEmpty()) return l->taxKind;
+    QString c = l->name;
+    c.remove(' ');
+    if (c.contains("CGST", Qt::CaseInsensitive)) return QStringLiteral("CGST");
+    if (c.contains("SGST", Qt::CaseInsensitive)) return QStringLiteral("SGST");
+    if (c.contains("IGST", Qt::CaseInsensitive)) return QStringLiteral("IGST");
+    return {};
+}
+
+bool isRoundOffLedger(const core::Ledger* l) {
+    if (!l) return false;
+    QString c = l->name;
+    c.remove(' ');
+    return c.contains("round", Qt::CaseInsensitive);
+}
+
+bool parseSignedRupeesOrPercent(const QString& text, core::Paise baseSubtotal, core::Paise* out) {
+    QString t = text.trimmed();
+    if (t.isEmpty()) return false;
+    bool neg = false;
+    if (t.startsWith('-')) { neg = true; t = t.mid(1).trimmed(); }
+    else if (t.startsWith('+')) { t = t.mid(1).trimmed(); }
+
+    if (t.endsWith('%')) {
+        int rateBp = 0;
+        if (!core::parseRatePercent(t.left(t.size() - 1).trimmed(), &rateBp)) return false;
+        core::Paise p = core::divRoundHalfUp(baseSubtotal * rateBp, 10000);
+        *out = neg ? -p : p;
+        return true;
+    }
+    core::Paise absP = 0;
+    if (!core::parseRupees(t, &absP)) return false;
+    *out = neg ? -absP : absP;
+    return true;
+}
 } // namespace
 
 VoucherScreen::VoucherScreen(storage::CompanySession* session, const QString& type, QWidget* parent)
@@ -222,6 +261,16 @@ void VoucherScreen::buildUi() {
     auto* ah  = new QLabel(tr("Amount"));       ah->setAlignment(Qt::AlignRight); ah->setStyleSheet("font-weight:700;"); m_itemGrid->addWidget(ah, 0, 5);
     v->addWidget(m_itemGridHost);
 
+    // ---- TallyPrime Item Invoice Tax / Additional Ledger / Round Off Rows ----
+    m_itemExtraModel = new QStringListModel(this);
+    m_itemLedgerHost = new QWidget;
+    m_itemLedgerGrid = new QGridLayout(m_itemLedgerHost);
+    m_itemLedgerGrid->setContentsMargins(16, 4, 16, 4);
+    m_itemLedgerGrid->setVerticalSpacing(4);
+    m_itemLedgerGrid->setColumnStretch(0, 1);
+    m_itemLedgerGrid->setColumnMinimumWidth(1, 130);
+    v->addWidget(m_itemLedgerHost);
+
     // ---- Accounting / As-Voucher Grid ----
     m_gridHost = new QWidget;
     m_grid = new QGridLayout(m_gridHost);
@@ -338,6 +387,10 @@ void VoucherScreen::buildUi() {
     connect(m_sideList, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
         if (!it) return;
         const QString data = it->data(Qt::UserRole).toString();
+        if (data == "__END__") {
+            finishExtraLedgers();
+            return;
+        }
         if (data == "__CREATE__") {
             if (m_sideIsStock) emit openScreen(new StockItemScreen(m_session));
             else               emit openScreen(new CreateLedgerScreen(m_session));
@@ -506,6 +559,7 @@ void VoucherScreen::updateModeUi() {
 
     m_itemHeaderHost->setVisible(inv && m_mode == InvoiceMode::ItemInvoice);
     m_itemGridHost->setVisible(itemM);
+    if (m_itemLedgerHost) m_itemLedgerHost->setVisible(inv && m_mode == InvoiceMode::ItemInvoice);
     m_discHead->setVisible(m_showDiscount);
     for (const ItemRow& r : m_itemRows) r.disc->setVisible(m_showDiscount);
 
@@ -656,6 +710,9 @@ QString VoucherScreen::signature() const {
             s += "|" + r.item->text().trimmed() + ":" + r.qty->text().trimmed() + ":" +
                  r.rate->text().trimmed() + ":" + r.disc->text().trimmed() + ":" + r.amount->text().trimmed();
         }
+        for (const ItemLedgerRow& lr : m_itemLedgerRows) {
+            s += "|L|" + lr.ledger->text().trimmed() + ":" + lr.amount->text().trimmed();
+        }
     } else {
         for (const Row& r : m_rows)
             s += "|" + QString::number(r.side->currentIndex()) + ":" + r.ledger->text().trimmed() + ":" + r.amount->text().trimmed();
@@ -670,6 +727,8 @@ bool VoucherScreen::dirty() const {
         if (!m_itemParty->text().trimmed().isEmpty() || !m_itemAccount->text().trimmed().isEmpty()) return true;
         for (const ItemRow& r : m_itemRows)
             if (!r.item->text().trimmed().isEmpty() || !r.amount->text().trimmed().isEmpty()) return true;
+        for (const ItemLedgerRow& lr : m_itemLedgerRows)
+            if (!lr.ledger->text().trimmed().isEmpty() || !lr.amount->text().trimmed().isEmpty()) return true;
         return false;
     }
     for (const Row& r : m_rows)
@@ -711,6 +770,8 @@ void VoucherScreen::clearForm() {
     m_rows.clear();
     for (ItemRow& r : m_itemRows) { delete r.item; delete r.qty; delete r.rate; delete r.unit; delete r.disc; delete r.amount; }
     m_itemRows.clear();
+    for (ItemLedgerRow& lr : m_itemLedgerRows) { delete lr.ledger; delete lr.amount; }
+    m_itemLedgerRows.clear();
 
     m_refNo->clear();
     m_itemParty->clear();
@@ -731,6 +792,7 @@ void VoucherScreen::clearForm() {
     if (m_mode == InvoiceMode::ItemInvoice) {
         updateItemCompleters();
         addItemRow();
+        if (isInvoiceType()) addItemLedgerRow();
     } else {
         addRow(firstRowIsDebit(), 0);
     }
@@ -828,6 +890,123 @@ void VoucherScreen::removeLastItemRow() {
     delete r.item; delete r.qty; delete r.rate; delete r.unit; delete r.disc; delete r.amount;
 }
 
+int VoucherScreen::addItemLedgerRow(const QString& ledgerName, core::Paise amount, bool hasAmount) {
+    const int i = m_itemLedgerRows.size();
+    ItemLedgerRow r;
+    r.ledger = new QLineEdit(ledgerName);
+    r.ledger->setPlaceholderText(i == 0 ? tr("CGST / SGST / IGST / Round Off (Enter to skip)") : QString());
+    r.amount = new QLineEdit;
+    r.amount->setAlignment(Qt::AlignRight);
+    r.amount->setPlaceholderText("0.00");
+    if (hasAmount) r.amount->setText(core::formatRupees(amount));
+
+    r.ledger->setProperty(kRole, RItemExtraLedger);
+    r.ledger->setProperty(kRowIdx, i);
+    r.ledger->installEventFilter(this);
+    r.amount->setProperty(kRole, RItemExtraAmount);
+    r.amount->setProperty(kRowIdx, i);
+    r.amount->installEventFilter(this);
+
+    m_itemLedgerGrid->addWidget(r.ledger, i, 0);
+    m_itemLedgerGrid->addWidget(r.amount, i, 1);
+
+    connect(r.ledger, &QLineEdit::textChanged, this, [this, i] {
+        if (i < m_itemLedgerRows.size() && m_lastFocus == m_itemLedgerRows[i].ledger)
+            refreshSidePanel(m_itemLedgerRows[i].ledger);
+    });
+    connect(r.amount, &QLineEdit::textChanged, this, [this] { refreshTotals(); });
+
+    m_itemLedgerRows.push_back(r);
+    return i;
+}
+
+void VoucherScreen::removeLastItemLedgerRow() {
+    if (m_itemLedgerRows.size() <= 1) return;
+    ItemLedgerRow r = m_itemLedgerRows.takeLast();
+    delete r.ledger; delete r.amount;
+}
+
+void VoucherScreen::finishExtraLedgers() {
+    if (m_itemLedgerRows.size() > 1 && m_itemLedgerRows.last().ledger->text().trimmed().isEmpty()) {
+        removeLastItemLedgerRow();
+    }
+    if (m_sidePanel) m_sidePanel->setVisible(false);
+    m_status->clear();
+    m_narration->setFocus();
+}
+
+bool VoucherScreen::resolveExtraLedger(int i) {
+    if (i < 0 || i >= m_itemLedgerRows.size()) return false;
+    QLineEdit* edit = m_itemLedgerRows[i].ledger;
+    const QString text = edit->text().trimmed();
+    if (text.isEmpty()) return false;
+
+    const core::Ledger* found = ledgerByName(text);
+    if (!found) {
+        const core::Ledger* only = nullptr;
+        int n = 0;
+        for (const core::Ledger& l : m_ledgers) {
+            if (l.groupId == "grp.debtors" || l.groupId == "grp.creditors" || core::isCashOrBankGroup(l.groupId)) continue;
+            if (l.name.contains(text, Qt::CaseInsensitive)) { only = &l; ++n; }
+        }
+        if (n == 1) found = only;
+    }
+    if (!found) { showError(tr("No ledger \"%1\" found. Press Alt+C to create one.").arg(text)); return false; }
+    edit->setText(found->name);
+    m_status->clear();
+    return true;
+}
+
+void VoucherScreen::autoFillExtraLedgerAmount(int i) {
+    if (i < 0 || i >= m_itemLedgerRows.size()) return;
+    ItemLedgerRow& lr = m_itemLedgerRows[i];
+    if (!lr.amount->text().trimmed().isEmpty()) return;
+    const core::Ledger* l = ledgerByName(lr.ledger->text());
+    if (!l) return;
+
+    core::Paise itemSubtotal = 0, autoCgst = 0, autoSgst = 0, autoIgst = 0;
+    const core::Ledger* acct = ledgerByName(m_itemAccount->text());
+    for (const ItemRow& r : m_itemRows) {
+        core::Paise amt = 0;
+        if (!core::parseRupees(r.amount->text(), &amt) || amt <= 0) continue;
+        itemSubtotal += amt;
+        const core::StockItem* item = stockItemByName(r.item->text());
+        const int effRateBp = (item && item->gstRateBp > 0) ? item->gstRateBp : (acct ? acct->gstRateBp : 0);
+        if (effRateBp > 0) {
+            const core::GstAmounts g = core::gstOn(amt, effRateBp, interState());
+            autoCgst += g.cgst; autoSgst += g.sgst; autoIgst += g.igst;
+        }
+    }
+
+    const QString kind = detectGstKind(l);
+    if (!kind.isEmpty()) {
+        core::Paise tax = 0;
+        if (kind == "CGST") tax = autoCgst;
+        else if (kind == "SGST") tax = autoSgst;
+        else if (kind == "IGST") tax = autoIgst;
+        if (tax == 0 && l->gstRateBp > 0 && itemSubtotal > 0)
+            tax = core::divRoundHalfUp(itemSubtotal * l->gstRateBp, 10000);
+        if (tax > 0) {
+            lr.amount->setText(core::formatRupees(tax));
+        } else {
+            showOk(tr("Enter %1 rate % (e.g. 2.5% or 9%) or tax amount.").arg(l->name));
+        }
+        return;
+    }
+
+    if (isRoundOffLedger(l)) {
+        core::Paise running = itemSubtotal;
+        for (int k = 0; k < i; ++k) {
+            core::Paise v = 0;
+            if (parseSignedRupeesOrPercent(m_itemLedgerRows[k].amount->text(), itemSubtotal, &v)) running += v;
+        }
+        const core::Paise rounded = ((running + (running >= 0 ? 50 : -50)) / 100) * 100;
+        const core::Paise diff = rounded - running;
+        lr.amount->setText(core::formatRupees(diff));
+        refreshTotals();
+    }
+}
+
 void VoucherScreen::recalcItemRowAmount(int i) {
     if (i < 0 || i >= m_itemRows.size()) return;
     ItemRow& r = m_itemRows[i];
@@ -856,15 +1035,32 @@ void VoucherScreen::updateCompleter(Row& r) {
 }
 
 void VoucherScreen::updateItemCompleters() {
-    QStringList partyNames, accountNames, itemNames;
+    QStringList partyNames, accountNames, taxRoundNames, otherExtraNames, itemNames;
     const bool pDr = partyIsDebit();
+    const bool customerVoucher = (m_type == "Sales" || m_type == "CreditNote");
     for (const core::Ledger& l : m_ledgers) {
-        if (core::ledgerAllowed(m_type, pDr, l.groupId)) partyNames << l.name;
-        if (core::ledgerAllowed(m_type, !pDr, l.groupId) && l.taxKind.isEmpty()) accountNames << l.name;
+        const bool isPartyGrp = core::isCashOrBankGroup(l.groupId) ||
+            (customerVoucher ? l.groupId == "grp.debtors" : l.groupId == "grp.creditors");
+        if (isPartyGrp) {
+            partyNames << l.name;
+            continue;
+        }
+        const bool isSalesPur = (l.groupId == "grp.sales" || l.groupId == "grp.purchase");
+        const bool isIncExp = (l.groupId == "grp.indirectinc" || l.groupId == "grp.directinc" ||
+                               l.groupId == "grp.indirectexp" || l.groupId == "grp.directexp");
+        if (l.taxKind.isEmpty() && (isSalesPur || isIncExp) && core::ledgerAllowed(m_type, !pDr, l.groupId)) {
+            accountNames << l.name;
+        }
+        if (l.groupId == "grp.taxes" || !detectGstKind(&l).isEmpty() || isRoundOffLedger(&l)) {
+            taxRoundNames << l.name;
+        } else if (isIncExp || isSalesPur) {
+            otherExtraNames << l.name;
+        }
     }
     for (const core::StockItem& it : m_stockItems) itemNames << it.name;
     m_itemPartyModel->setStringList(partyNames);
     m_itemAccountModel->setStringList(accountNames);
+    if (m_itemExtraModel) m_itemExtraModel->setStringList(taxRoundNames + otherExtraNames);
     for (ItemRow& r : m_itemRows) r.model->setStringList(itemNames);
 }
 
@@ -907,9 +1103,12 @@ void VoucherScreen::refreshTotals() {
         if (inv.cgst) taxLines << QString("%1 CGST:  %2").arg(dir, core::formatRupees(inv.cgst));
         if (inv.sgst) taxLines << QString("%1 SGST:  %2").arg(dir, core::formatRupees(inv.sgst));
         if (inv.igst) taxLines << QString("%1 IGST:  %2").arg(dir, core::formatRupees(inv.igst));
-        m_taxDetails->setText(taxLines.isEmpty()
-            ? tr("Taxable Value: %1   |   No GST computed yet").arg(core::formatRupees(inv.taxable))
-            : tr("Taxable: %1     |     %2").arg(core::formatRupees(inv.taxable), taxLines.join("     ")));
+        if (taxLines.isEmpty()) {
+            m_taxDetails->setText(tr("Item Subtotal: %1   |   Add CGST / SGST / IGST / Round Off below items (or set item GST %)")
+                .arg(core::formatRupees(inv.taxable)));
+        } else {
+            m_taxDetails->setText(tr("Taxable: %1     |     %2").arg(core::formatRupees(inv.taxable), taxLines.join("     ")));
+        }
 
         m_totals->setText(tr("Invoice Total:   %1").arg(core::formatRupees(inv.total)));
         return;
@@ -950,7 +1149,8 @@ bool VoucherScreen::eventFilter(QObject* w, QEvent* e) {
         auto* wid = qobject_cast<QWidget*>(w);
         const int role = wid ? wid->property(kRole).toInt() : 0;
         const int idx  = (wid && wid->property(kRowIdx).isValid()) ? wid->property(kRowIdx).toInt() : -1;
-        const bool isListField = (role == RItemParty || role == RItemAccount || role == RLedger || role == RItemName);
+        const bool isListField = (role == RItemParty || role == RItemAccount || role == RLedger ||
+                                  role == RItemName || role == RItemExtraLedger);
 
         if (isListField && m_sidePanel && m_sidePanel->isVisible() && m_sideList && m_sideList->count() > 0) {
             if (k->key() == Qt::Key_Down || k->key() == Qt::Key_Up ||
@@ -978,7 +1178,12 @@ bool VoucherScreen::eventFilter(QObject* w, QEvent* e) {
                 const bool exactMatch = (role == RItemName) ? (stockItemByName(txt) != nullptr) : (ledgerByName(txt) != nullptr);
                 if (!emptyEndOfList && (navigated || !exactMatch) && le && m_sideList->currentItem()) {
                     QListWidgetItem* pick = m_sideList->currentItem();
-                    if (pick->data(Qt::UserRole).toString() == "__CREATE__") {
+                    const QString pData = pick->data(Qt::UserRole).toString();
+                    if (pData == "__END__") {
+                        finishExtraLedgers();
+                        return true;
+                    }
+                    if (pData == "__CREATE__") {
                         if (m_sideIsStock) emit openScreen(new StockItemScreen(m_session));
                         else               emit openScreen(new CreateLedgerScreen(m_session));
                         return true;
@@ -1001,7 +1206,8 @@ void VoucherScreen::refreshSidePanel(QWidget* focusW) {
     const int role = focusW->property(kRole).toInt();
     const int idx  = focusW->property(kRowIdx).isValid() ? focusW->property(kRowIdx).toInt() : -1;
 
-    if (role != RItemParty && role != RItemAccount && role != RLedger && role != RItemName) {
+    if (role != RItemParty && role != RItemAccount && role != RLedger &&
+        role != RItemName && role != RItemExtraLedger) {
         m_sidePanel->setVisible(false);
         return;
     }
@@ -1025,9 +1231,16 @@ void VoucherScreen::refreshSidePanel(QWidget* focusW) {
     } else {
         m_sideIsStock = false;
         m_sideTitle->setText(tr("List of Ledger Accounts"));
+        if (role == RItemExtraLedger && filter.isEmpty()) {
+            auto* endIt = new QListWidgetItem(tr("End of List"));
+            endIt->setData(Qt::UserRole, QStringLiteral("__END__"));
+            QFont ef = endIt->font(); ef.setBold(true); endIt->setFont(ef);
+            m_sideList->addItem(endIt);
+        }
         QStringList items;
         if (role == RItemParty) items = m_itemPartyModel->stringList();
         else if (role == RItemAccount) items = m_itemAccountModel->stringList();
+        else if (role == RItemExtraLedger && m_itemExtraModel) items = m_itemExtraModel->stringList();
         else if (role == RLedger && idx >= 0 && idx < m_rows.size()) items = m_rows[idx].model->stringList();
         for (const QString& nm : items) {
             if (filter.isEmpty() || nm.contains(filter, Qt::CaseInsensitive)) m_sideList->addItem(nm);
@@ -1157,10 +1370,46 @@ void VoucherScreen::handleEnter(QWidget* w) {
     case RItemName:
         if (i >= 1 && i == m_itemRows.size() - 1 && m_itemRows[i].item->text().trimmed().isEmpty()) {
             removeLastItemRow();
-            m_narration->setFocus();
+            if (isInvoiceType()) {
+                if (m_itemLedgerRows.isEmpty()) addItemLedgerRow();
+                m_itemLedgerRows[0].ledger->setFocus();
+            } else {
+                m_narration->setFocus();
+            }
             break;
         }
         if (resolveStockItem(i)) m_itemRows[i].qty->setFocus();
+        break;
+    case RItemExtraLedger:
+        if (i >= 0 && i < m_itemLedgerRows.size()) {
+            if (m_itemLedgerRows[i].ledger->text().trimmed().isEmpty()) {
+                finishExtraLedgers();
+                break;
+            }
+            if (resolveExtraLedger(i)) {
+                autoFillExtraLedgerAmount(i);
+                m_itemLedgerRows[i].amount->setFocus();
+            }
+        }
+        break;
+    case RItemExtraAmount:
+        if (i >= 0 && i < m_itemLedgerRows.size()) {
+            core::Paise itemSub = 0;
+            for (const ItemRow& r : m_itemRows) {
+                core::Paise a = 0;
+                if (core::parseRupees(r.amount->text(), &a) && a > 0) itemSub += a;
+            }
+            core::Paise val = 0;
+            if (!parseSignedRupeesOrPercent(m_itemLedgerRows[i].amount->text(), itemSub, &val)) {
+                showError(tr("Enter a valid amount (e.g. 1,200.00 or -0.20) or rate % (e.g. 2.5%)."));
+                return;
+            }
+            m_itemLedgerRows[i].amount->setText(core::formatRupees(val));
+            m_status->clear();
+            refreshTotals();
+            const int next = (i + 1 < m_itemLedgerRows.size()) ? i + 1 : addItemLedgerRow();
+            m_itemLedgerRows[next].ledger->setFocus();
+        }
         break;
     case RItemQty: {
         core::MilliQty q = 0;
@@ -1727,18 +1976,38 @@ void VoucherScreen::populate(const core::Voucher& v) {
         updateModeUi();
         for (ItemRow& r : m_itemRows) { delete r.item; delete r.qty; delete r.rate; delete r.unit; delete r.disc; delete r.amount; }
         m_itemRows.clear();
+        for (ItemLedgerRow& lr : m_itemLedgerRows) { delete lr.ledger; delete lr.amount; }
+        m_itemLedgerRows.clear();
 
         if (isInvoiceType()) {
             const bool pDr = partyIsDebit();
+            QVector<core::VoucherEntry> extraEntries;
             for (const core::VoucherEntry& e : v.entries) {
                 const core::Ledger* led = nullptr;
                 for (const core::Ledger& l : m_ledgers) if (l.id == e.ledgerId) led = &l;
                 if (!led) continue;
-                if (led->taxKind == "IGST") m_supply->setCurrentIndex(1);
-                if (!led->taxKind.isEmpty()) continue;
-                if (e.isDebit == pDr && m_itemParty->text().isEmpty()) m_itemParty->setText(led->name);
-                else if (e.isDebit != pDr && m_itemAccount->text().isEmpty()) m_itemAccount->setText(led->name);
+                if (detectGstKind(led) == "IGST") m_supply->setCurrentIndex(1);
+                if (e.isDebit == pDr && m_itemParty->text().isEmpty() &&
+                    (led->groupId == "grp.debtors" || led->groupId == "grp.creditors" || core::isCashOrBankGroup(led->groupId))) {
+                    m_itemParty->setText(led->name);
+                    continue;
+                }
+                if (e.isDebit != pDr && m_itemAccount->text().isEmpty() &&
+                    detectGstKind(led).isEmpty() && !isRoundOffLedger(led) &&
+                    (led->groupId == "grp.sales" || led->groupId == "grp.purchase")) {
+                    m_itemAccount->setText(led->name);
+                    continue;
+                }
+                extraEntries.push_back(e);
             }
+            for (const core::VoucherEntry& e : extraEntries) {
+                const core::Ledger* led = nullptr;
+                for (const core::Ledger& l : m_ledgers) if (l.id == e.ledgerId) led = &l;
+                if (!led) continue;
+                const core::Paise signedAmt = (e.isDebit != pDr) ? e.amount : -e.amount;
+                addItemLedgerRow(led->name, signedAmt, true);
+            }
+            if (m_itemLedgerRows.isEmpty()) addItemLedgerRow();
         }
         for (const core::InventoryEntry& ie : v.items) {
             const int idx = addItemRow();
@@ -1878,7 +2147,7 @@ VoucherScreen::Invoice VoucherScreen::computeItemInvoice(bool strict) const {
     const core::Ledger* party = ledgerByName(m_itemParty->text());
     const core::Ledger* acct = ledgerByName(m_itemAccount->text());
 
-    core::Paise itemSubtotal = 0;
+    core::Paise itemSubtotal = 0, autoCgst = 0, autoSgst = 0, autoIgst = 0;
     for (int i = 0; i < m_itemRows.size(); ++i) {
         const ItemRow& r = m_itemRows[i];
         const QString name = r.item->text().trimmed();
@@ -1907,11 +2176,11 @@ VoucherScreen::Invoice VoucherScreen::computeItemInvoice(bool strict) const {
             const int effRateBp = (item->gstRateBp > 0) ? item->gstRateBp : (acct ? acct->gstRateBp : 0);
             if (effRateBp > 0) {
                 const core::GstAmounts g = core::gstOn(amt, effRateBp, interState());
-                inv.taxable += amt;
-                inv.cgst += g.cgst; inv.sgst += g.sgst; inv.igst += g.igst;
+                autoCgst += g.cgst; autoSgst += g.sgst; autoIgst += g.igst;
             }
         }
     }
+    inv.taxable = itemSubtotal;
     if (!inv.error.isEmpty()) return inv;
 
     if (isOrderOrInvType()) {
@@ -1926,19 +2195,48 @@ VoucherScreen::Invoice VoucherScreen::computeItemInvoice(bool strict) const {
     QVector<core::VoucherEntry> lines;
     if (acct && itemSubtotal > 0) lines.push_back({acct->id, itemSubtotal, !pDr});
 
+    bool hasManualCgst = false, hasManualSgst = false, hasManualIgst = false;
+    for (int i = 0; i < m_itemLedgerRows.size(); ++i) {
+        const ItemLedgerRow& lr = m_itemLedgerRows[i];
+        const QString lname = lr.ledger->text().trimmed();
+        const QString atxt = lr.amount->text().trimmed();
+        if (lname.isEmpty() && atxt.isEmpty()) continue;
+
+        const core::Ledger* l = lname.isEmpty() ? nullptr : ledgerByName(lname);
+        core::Paise signedAmt = 0;
+        const bool amtOk = parseSignedRupeesOrPercent(atxt, itemSubtotal, &signedAmt);
+        if (!l || !amtOk) {
+            if (strict) inv.error = tr("Complete additional ledger line %1 (CGST / SGST / Round Off).").arg(i + 1);
+            continue;
+        }
+        const QString kind = detectGstKind(l);
+        if (kind == "CGST") { hasManualCgst = true; inv.cgst += signedAmt; }
+        else if (kind == "SGST") { hasManualSgst = true; inv.sgst += signedAmt; }
+        else if (kind == "IGST") { hasManualIgst = true; inv.igst += signedAmt; }
+
+        if (signedAmt > 0) {
+            lines.push_back({l->id, signedAmt, !pDr});
+            inv.total += signedAmt;
+        } else if (signedAmt < 0) {
+            lines.push_back({l->id, -signedAmt, pDr});
+            inv.total += signedAmt;
+        }
+    }
+    if (!inv.error.isEmpty()) return inv;
+
     auto taxLine = [&](const char* kind, core::Paise amount) {
         if (amount <= 0) return;
         for (const core::Ledger& l : m_ledgers)
-            if (l.taxKind == kind && l.taxDir == dir) {
+            if ((l.taxKind == kind || detectGstKind(&l) == kind) && (l.taxDir == dir || l.taxDir.isEmpty())) {
                 lines.push_back({l.id, amount, !pDr});
                 inv.total += amount;
                 return;
             }
         inv.error = tr("No \"%1 %2\" ledger found.").arg(dir, kind);
     };
-    taxLine("CGST", inv.cgst);
-    taxLine("SGST", inv.sgst);
-    taxLine("IGST", inv.igst);
+    if (!hasManualCgst) { inv.cgst = autoCgst; taxLine("CGST", autoCgst); }
+    if (!hasManualSgst) { inv.sgst = autoSgst; taxLine("SGST", autoSgst); }
+    if (!hasManualIgst) { inv.igst = autoIgst; taxLine("IGST", autoIgst); }
     if (!inv.error.isEmpty()) return inv;
 
     if (party && inv.total > 0) inv.entries.push_back({party->id, inv.total, pDr});

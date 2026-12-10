@@ -58,6 +58,10 @@ private:
         QDate expiryDate;
         int inwardOverride = -1; // -1 = default for voucher type, 1 = inward, 0 = outward
     };
+    struct ItemLedgerRow {
+        QLineEdit* ledger = nullptr;
+        QLineEdit* amount = nullptr;
+    };
     struct Invoice {
         QVector<core::VoucherEntry> entries;
         QVector<core::InventoryEntry> items;
@@ -102,6 +106,11 @@ private:
     void removeLastRow();
     int  addItemRow();
     void removeLastItemRow();
+    int  addItemLedgerRow(const QString& ledgerName = {}, core::Paise amount = 0, bool hasAmount = false);
+    void removeLastItemLedgerRow();
+    bool resolveExtraLedger(int i);
+    void autoFillExtraLedgerAmount(int i);
+    void finishExtraLedgers();
     void updateCompleter(Row& r);
     void updateItemCompleters();
     void updateHeader();
@@ -131,6 +140,7 @@ private:
     core::Books m_booksSnapshot;
     QVector<Row> m_rows;
     QVector<ItemRow> m_itemRows;
+    QVector<ItemLedgerRow> m_itemLedgerRows;
     QVector<core::BillAllocation> m_pendingBills;
     QVector<core::CostAllocation> m_costAllocs;
     QPointer<QWidget> m_lastFocus;
@@ -173,8 +183,11 @@ private:
     QLineEdit* m_itemAccount = nullptr;
     QLabel* m_acctBalLabel = nullptr;
     QStringListModel* m_itemAccountModel = nullptr;
+    QStringListModel* m_itemExtraModel = nullptr;
     QWidget* m_itemGridHost = nullptr;
     QGridLayout* m_itemGrid = nullptr;
+    QWidget* m_itemLedgerHost = nullptr;
+    QGridLayout* m_itemLedgerGrid = nullptr;
 
     QFrame* m_sidePanel = nullptr;
     QWidget* m_narHost = nullptr;
