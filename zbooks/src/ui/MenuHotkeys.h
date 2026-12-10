@@ -124,7 +124,7 @@ public:
 template <size_t N>
 inline void populateMenuList(QListWidget* list, const MenuEntry (&entries)[N]) {
     list->clear();
-    if (!qobject_cast<TallyMenuDelegate*>(list->itemDelegate())) {
+    if (!dynamic_cast<TallyMenuDelegate*>(list->itemDelegate())) {
         list->setItemDelegate(new TallyMenuDelegate(list));
     }
     int totalH = 12;
