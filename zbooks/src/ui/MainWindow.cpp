@@ -11,11 +11,13 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHash>
+#include <QIcon>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPushButton>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -45,6 +47,7 @@
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("ZBooks Prime");
+    setWindowIcon(QIcon(QStringLiteral(":/logo.png")));
     setMinimumSize(1020, 700);
 
     auto* root = new QWidget;
@@ -62,6 +65,22 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     th->setContentsMargins(12, 4, 12, 4);
     th->setSpacing(6);
 
+    auto* brandRow = new QHBoxLayout;
+    brandRow->setSpacing(8);
+    brandRow->setContentsMargins(0, 0, 0, 0);
+    auto* logoLbl = new QLabel(top);
+    logoLbl->setObjectName("brandLogo");
+    logoLbl->setFixedSize(34, 30);
+    logoLbl->setAlignment(Qt::AlignCenter);
+    QPixmap logoPx(QStringLiteral(":/logo.png"));
+    if (!logoPx.isNull()) {
+        const qreal dpr = qMax<qreal>(1.0, devicePixelRatioF());
+        QPixmap scaled = logoPx.scaled(QSize(34, 30) * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        scaled.setDevicePixelRatio(dpr);
+        logoLbl->setPixmap(scaled);
+    }
+    brandRow->addWidget(logoLbl);
+
     auto* brandCol = new QVBoxLayout;
     brandCol->setSpacing(1);
     auto* brandTitle = new QLabel("ZBooksPrime");
@@ -72,7 +91,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     badge->setAlignment(Qt::AlignCenter);
     brandCol->addWidget(brandTitle);
     brandCol->addWidget(badge);
-    th->addLayout(brandCol);
+    brandRow->addLayout(brandCol);
+    th->addLayout(brandRow);
     th->addSpacing(12);
 
     auto makeTopBtn = [top](const QString& text, const char* objName = "topMenuBtn") {
@@ -86,7 +106,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_dataBtn        = makeTopBtn(tr("Y: Data"));
     m_syncBtn        = makeTopBtn(tr("Z: Exchange"));
     auto* goToBtn    = makeTopBtn(tr("G: Go To"), "goToBtn");
-    auto* importBtn  = makeTopBtn(tr("O: Import"));
+    m_importBtn      = makeTopBtn(tr("O: Import"));
     m_exportBtn      = makeTopBtn(tr("E: Export"));
     m_shareBtn       = makeTopBtn(tr("M: Share"));
     m_printBtn       = makeTopBtn(tr("P: Print"));
@@ -98,7 +118,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     th->addStretch(1);
     th->addWidget(goToBtn);
     th->addStretch(1);
-    th->addWidget(importBtn);
+    th->addWidget(m_importBtn);
     th->addWidget(m_exportBtn);
     th->addWidget(m_shareBtn);
     th->addWidget(m_printBtn);
@@ -113,8 +133,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(m_companyMenuBtn, &QPushButton::clicked, this, &MainWindow::openCompanyMenu);
     connect(m_dataBtn,   &QPushButton::clicked, this, &MainWindow::openDataMenu);
     connect(m_syncBtn,   &QPushButton::clicked, this, &MainWindow::openExchangeMenu);
-    connect(goToBtn,   &QPushButton::clicked, this, &MainWindow::openGoTo);
-    connect(importBtn, &QPushButton::clicked, this, [this] { openTallyConnect(); });
+    connect(goToBtn,     &QPushButton::clicked, this, &MainWindow::openGoTo);
+    connect(m_importBtn, &QPushButton::clicked, this, &MainWindow::openImportMenu);
     connect(m_exportBtn, &QPushButton::clicked, this, &MainWindow::triggerTopExport);
     connect(m_shareBtn,  &QPushButton::clicked, this, &MainWindow::openShareMenu);
     connect(m_printBtn,  &QPushButton::clicked, this, &MainWindow::triggerTopPrint);
@@ -174,7 +194,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     bindKey("Alt+Y",  &MainWindow::openDataMenu);
     bindKey("Alt+Z",  &MainWindow::openExchangeMenu);
     bindKey("Alt+M",  &MainWindow::openShareMenu);
-    bindKey("Alt+O",  [this] { openTallyConnect(); });
+    bindKey("Alt+O",  &MainWindow::openImportMenu);
+    bindKey("Alt+E",  &MainWindow::triggerTopExport);
+    bindKey("Alt+P",  &MainWindow::triggerTopPrint);
     bindKey("Alt+F2", &MainWindow::changePeriod);
     bindKey("F11",    &MainWindow::openFeatures);
     bindKey("F1",     &MainWindow::openHelp);
@@ -394,12 +416,12 @@ bool MainWindow::requireCompany() {
 
 void MainWindow::openCompanyMenu() {
     QMenu menu(this);
-    menu.addAction(tr("Select Company...   (List of Companies)"), this, &MainWindow::selectCompany);
-    menu.addAction(tr("Create Company..."), this, [this] { createCompany(); });
-    menu.addAction(tr("Tally Connect / Sync..."), this, [this] { openTallyConnect(); });
+    menu.addAction(tr("&Select Company...   (F3 / List of Companies)"), this, &MainWindow::selectCompany);
+    menu.addAction(tr("&Create Company..."), this, [this] { createCompany(); });
+    menu.addAction(tr("&Tally Connect / Sync..."), this, [this] { openTallyConnect(); });
     menu.addSeparator();
-    QAction* backupAct = menu.addAction(tr("Backup Company...   (Alt+Y)"), this, &MainWindow::backupCompany);
-    QAction* shutAct   = menu.addAction(tr("Shut Company"), this, &MainWindow::shutCompany);
+    QAction* backupAct = menu.addAction(tr("&Backup Company...   (Alt+Y)"), this, &MainWindow::backupCompany);
+    QAction* shutAct   = menu.addAction(tr("S&hut Company"), this, &MainWindow::shutCompany);
     backupAct->setEnabled(m_session != nullptr);
     shutAct->setEnabled(m_session != nullptr);
 
@@ -477,8 +499,8 @@ void MainWindow::openFeatures() {
 
 void MainWindow::openHelp() {
     QMenu menu(this);
-    menu.addAction(tr("TDLs && Add-ons...   (Ctrl+Alt+T)"), this, &MainWindow::openTdlManager);
-    menu.addAction(tr("Keyboard Shortcuts   (F1)"), this, [this] {
+    menu.addAction(tr("&TDLs && Add-ons...   (Ctrl+Alt+T)"), this, &MainWindow::openTdlManager);
+    menu.addAction(tr("&Keyboard Shortcuts   (F1)"), this, [this] {
         ShortcutsHelpDialog dlg(this);
         dlg.exec();
     });
@@ -500,23 +522,25 @@ void MainWindow::openTdlManager() {
 
 void MainWindow::openExchangeMenu() {
     QMenu menu(this);
-    menu.addAction(tr("Online Upload (GSTR-1 / 3B / e-Invoice / EWB)..."), this, [this] { handleAction("exchange.online"); });
+    menu.addAction(tr("&Online Upload (GSTR-1 / 3B / e-Invoice / EWB)..."), this, [this] { handleAction("exchange.online"); });
     menu.addSeparator();
-    menu.addAction(tr("GSTR-1 Return & JSON Upload"),   this, [this] { handleAction("rep.gstr1"); });
-    menu.addAction(tr("GSTR-2A / 2B Reconciliation"),    this, [this] { handleAction("rep.gstr2"); });
-    menu.addAction(tr("GSTR-3B Return & JSON Upload"),  this, [this] { handleAction("rep.gstr3b"); });
-    menu.addAction(tr("GSTR-9 Annual Summary"),          this, [this] { handleAction("rep.gstr9"); });
-    menu.addAction(tr("e-Invoice & e-Way Bill Register"),this, [this] { handleAction("rep.einv"); });
+    menu.addAction(tr("GSTR-&1 Return & JSON Upload"),   this, [this] { handleAction("rep.gstr1"); });
+    menu.addAction(tr("GSTR-&2A / 2B Reconciliation"),    this, [this] { handleAction("rep.gstr2"); });
+    menu.addAction(tr("GSTR-&3B Return & JSON Upload"),  this, [this] { handleAction("rep.gstr3b"); });
+    menu.addAction(tr("GSTR-&9 Annual Summary"),          this, [this] { handleAction("rep.gstr9"); });
+    menu.addAction(tr("&e-Invoice & e-Way Bill Register"),this, [this] { handleAction("rep.einv"); });
     menu.addSeparator();
-    menu.addAction(tr("TallyPrime Live Sync (Port 9000)..."), this, [this] { openTallyConnect(); });
-    menu.exec(QCursor::pos());
+    menu.addAction(tr("&TallyPrime Live Sync (Port 9000)..."), this, [this] { openTallyConnect(); });
+    if (m_syncBtn) menu.exec(m_syncBtn->mapToGlobal(QPoint(0, m_syncBtn->height())));
+    else           menu.exec(QCursor::pos());
 }
 
 void MainWindow::openDataMenu() {
     QMenu menu(this);
-    menu.addAction(tr("Backup Company..."), this, &MainWindow::backupCompany);
-    menu.addAction(tr("Restore / Select Company...   (F3)"), this, &MainWindow::selectCompany);
-    menu.addAction(tr("Split / Verify Company Path..."), this, [this] {
+    menu.addAction(tr("&Backup Company..."), this, &MainWindow::backupCompany);
+    menu.addAction(tr("&Restore / Select Company...   (F3)"), this, &MainWindow::selectCompany);
+    menu.addAction(tr("&Change Period...   (Alt+F2)"), this, &MainWindow::changePeriod);
+    menu.addAction(tr("&Company Data Path..."), this, [this] {
         if (!m_session) return;
         QMessageBox::information(this, tr("Company Data Path"),
                                  tr("Company folder:\n%1\n\nAll files are AES-256 encrypted SQLCipher databases.").arg(m_session->dir()));
@@ -525,17 +549,27 @@ void MainWindow::openDataMenu() {
     else           menu.exec(QCursor::pos());
 }
 
+void MainWindow::openImportMenu() {
+    QMenu menu(this);
+    menu.addAction(tr("&TallyPrime Live Sync (Port 9000)..."), this, [this] { openTallyConnect(); });
+    menu.addAction(tr("Import Tally &XML File..."), this, [this] { openTallyConnect(); });
+    QAction* g2 = menu.addAction(tr("&GSTR-2A / 2B JSON Reconciliation..."), this, [this] { handleAction("rep.gstr2"); });
+    g2->setEnabled(m_session != nullptr);
+    if (m_importBtn) menu.exec(m_importBtn->mapToGlobal(QPoint(0, m_importBtn->height())));
+    else             menu.exec(QCursor::pos());
+}
+
 void MainWindow::openShareMenu() {
     QMenu menu(this);
-    QAction* expAct = menu.addAction(tr("Export Current Screen (PDF / CSV)...   (Alt+E)"), this, &MainWindow::triggerTopExport);
-    QAction* prtAct = menu.addAction(tr("Print Tax Invoice / Cheque PDF...      (Alt+P)"), this, &MainWindow::triggerTopPrint);
+    QAction* expAct = menu.addAction(tr("&Export Current Screen (PDF / CSV)...   (Alt+E)"), this, &MainWindow::triggerTopExport);
+    QAction* prtAct = menu.addAction(tr("&Print Current Screen / Voucher...   (Alt+P)"), this, &MainWindow::triggerTopPrint);
     expAct->setEnabled(!m_screens.isEmpty() && m_screens.last()->canExport());
     prtAct->setEnabled(!m_screens.isEmpty() && m_screens.last()->canPrint());
     menu.addSeparator();
-    menu.addAction(tr("Open Encrypted Data Folder"), this, [this] {
+    menu.addAction(tr("&Open Encrypted Data Folder"), this, [this] {
         if (m_session) QDesktopServices::openUrl(QUrl::fromLocalFile(m_session->dir()));
     });
-    menu.addAction(tr("Backup Encrypted Copy..."), this, &MainWindow::backupCompany);
+    menu.addAction(tr("&Backup Encrypted Copy..."), this, &MainWindow::backupCompany);
     if (m_shareBtn) menu.exec(m_shareBtn->mapToGlobal(QPoint(0, m_shareBtn->height())));
     else            menu.exec(QCursor::pos());
 }

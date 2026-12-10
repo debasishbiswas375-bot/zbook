@@ -1,13 +1,14 @@
 #include "ui/GstOnlineDialog.h"
-#include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,6 +20,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTextEdit>
 #include <QUrl>
@@ -44,7 +46,7 @@ GstOnlineDialog::GstOnlineDialog(storage::CompanySession* session, Target initia
                                  const QString& voucherId, QWidget* parent)
     : QDialog(parent), m_session(session), m_net(new QNetworkAccessManager(this)) {
     setWindowTitle(tr("GST Portal — Online Upload & e-Invoice / e-Way Bill"));
-    setMinimumSize(700, 560);
+    setMinimumSize(680, 500);
 
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 10);
@@ -99,34 +101,59 @@ GstOnlineDialog::GstOnlineDialog(storage::CompanySession* session, Target initia
     twv->addWidget(tabs);
     v->addWidget(tabWrap, 1);
 
-    // ---- Tab 1: Simple Credentials + Optional Advanced GSP Settings ----
-    auto* apiTab = new QWidget;
-    auto* av = new QVBoxLayout(apiTab);
-    av->setContentsMargins(12, 8, 12, 8);
-    av->setSpacing(8);
+    // ---- Tab 1: Clean Username & Password ONLY ----
+    auto* loginTab = new QWidget;
+    auto* lv = new QVBoxLayout(loginTab);
+    lv->setContentsMargins(14, 12, 14, 10);
+    lv->setSpacing(10);
 
-    auto* apiInfo = new QLabel(tr("Enter your GST Portal / IRP Username & Password below and choose your period above. "
-                                  "For direct background API upload, open Advanced GSP Settings if your GSP provider gave you API URLs; "
-                                  "otherwise click \"Save JSON & Open Govt. Portal\" for 1-click browser login & upload."));
+    auto* apiInfo = new QLabel(tr("Enter your GST / e-Invoice Portal Username & Password and select the Return Period above.\n"
+                                  "Click Upload Online to prepare the JSON for the selected period automatically and submit."));
     apiInfo->setWordWrap(true);
-    av->addWidget(apiInfo);
+    lv->addWidget(apiInfo);
 
     const core::CompanyProfile prof = m_session->profile();
     auto* credForm = new QFormLayout;
+    credForm->setVerticalSpacing(10);
     m_apiUser = new QLineEdit(prof.gspUsername);
-    m_apiUser->setPlaceholderText(tr("Your GST / e-Invoice Portal Username"));
+    m_apiUser->setPlaceholderText(tr("GST / e-Invoice Portal Username"));
     m_apiPass = new QLineEdit(prof.gspPassword);
     m_apiPass->setEchoMode(QLineEdit::Password);
-    m_apiPass->setPlaceholderText(tr("Your GST / e-Invoice Portal Password"));
+    m_apiPass->setPlaceholderText(tr("GST / e-Invoice Portal Password"));
     credForm->addRow(tr("Username:"), m_apiUser);
     credForm->addRow(tr("Password:"), m_apiPass);
-    av->addLayout(credForm);
+    lv->addLayout(credForm);
+    lv->addStretch(1);
 
-    m_showAdvChk = new QCheckBox(tr("Configure Advanced GSP / IRP API Endpoints & Client ID (optional, for automated GSP API)"));
-    av->addWidget(m_showAdvChk);
+    auto* apiBtns = new QHBoxLayout;
+    auto* saveJsonBtn = new QPushButton(tr("Export JSON File..."));
+    m_uploadBtn = new QPushButton(tr("Upload Online"));
+    m_uploadBtn->setDefault(true);
+    apiBtns->addWidget(saveJsonBtn);
+    apiBtns->addStretch(1);
+    apiBtns->addWidget(m_uploadBtn);
+    lv->addLayout(apiBtns);
+    tabs->addTab(loginTab, tr("Online Upload"));
 
-    m_advBox = new QGroupBox(tr("Advanced GSP / IRP API Configuration"));
-    auto* af = new QFormLayout(m_advBox);
+    // ---- Tab 2: JSON Preview ----
+    auto* previewTab = new QWidget;
+    auto* pv = new QVBoxLayout(previewTab);
+    pv->setContentsMargins(12, 8, 12, 8);
+    m_preview = new QTextEdit;
+    m_preview->setReadOnly(true);
+    pv->addWidget(m_preview, 1);
+    tabs->addTab(previewTab, tr("JSON Preview"));
+
+    // ---- Tab 3: Optional GSP / IRP API Settings (for businesses with a GSP license) ----
+    auto* gspTab = new QWidget;
+    auto* gv = new QVBoxLayout(gspTab);
+    gv->setContentsMargins(12, 8, 12, 8);
+    auto* gInfo = new QLabel(tr("Optional: Only fill this tab if you have an API subscription from a licensed GSP provider "
+                                "(otherwise Upload Online automatically prepares the JSON and opens the official GST portal in your browser)."));
+    gInfo->setWordWrap(true);
+    gv->addWidget(gInfo);
+
+    auto* af = new QFormLayout;
     m_authUrl      = new QLineEdit(prof.gspAuthUrl);
     m_gstr1Url     = new QLineEdit(prof.gspGstr1Url);
     m_gstr3bUrl    = new QLineEdit(prof.gspGstr3bUrl);
@@ -149,48 +176,16 @@ GstOnlineDialog::GstOnlineDialog(storage::CompanySession* session, Target initia
     af->addRow(tr("e-Way Bill API URL:"),m_ewbUrl);
     af->addRow(tr("Client ID:"),         m_clientId);
     af->addRow(tr("Client Secret:"),     m_clientSecret);
-    m_advBox->setVisible(false);
-    av->addWidget(m_advBox);
-    av->addStretch(1);
+    gv->addLayout(af);
 
-    auto* apiBtns = new QHBoxLayout;
-    auto* saveCfgBtn = new QPushButton(tr("Save Credentials"));
-    auto* portalQuickBtn = new QPushButton(tr("Save JSON & Open Govt. Portal"));
-    m_uploadBtn = new QPushButton(tr("Upload Online Now"));
-    m_uploadBtn->setDefault(true);
-    apiBtns->addWidget(saveCfgBtn);
-    apiBtns->addStretch(1);
-    apiBtns->addWidget(portalQuickBtn);
-    apiBtns->addWidget(m_uploadBtn);
-    av->addLayout(apiBtns);
-    tabs->addTab(apiTab, tr("Online Upload & Login"));
-
-    // ---- Tab 2: Official Portal Links & Live JSON Preview ----
-    auto* portalTab = new QWidget;
-    auto* pv = new QVBoxLayout(portalTab);
-    pv->setContentsMargins(12, 8, 12, 8);
-    auto* pInfo = new QLabel(tr("Official Government Portals (browser login with your GST Username, Password & CAPTCHA):"));
-    pInfo->setWordWrap(true);
-    pv->addWidget(pInfo);
-
-    auto* pBtns = new QHBoxLayout;
-    auto* bGst  = new QPushButton(tr("Save JSON + Open GST Portal"));
-    auto* bEinv = new QPushButton(tr("Save JSON + Open e-Invoice Portal"));
-    auto* bEwb  = new QPushButton(tr("Save JSON + Open e-Way Bill Portal"));
-    pBtns->addWidget(bGst);
-    pBtns->addWidget(bEinv);
-    pBtns->addWidget(bEwb);
-    pv->addLayout(pBtns);
-
-    m_preview = new QTextEdit;
-    m_preview->setReadOnly(true);
-    pv->addWidget(m_preview, 1);
-    tabs->addTab(portalTab, tr("Govt. Portal & JSON Preview"));
+    auto* saveGspBtn = new QPushButton(tr("Save GSP Settings"));
+    gv->addWidget(saveGspBtn, 0, Qt::AlignRight);
+    tabs->addTab(gspTab, tr("GSP API (Optional)"));
 
     m_log = new QTextEdit;
     m_log->setReadOnly(true);
     m_log->setMaximumHeight(95);
-    m_log->setPlaceholderText(tr("Upload status, server response, or saved JSON path will appear here..."));
+    m_log->setPlaceholderText(tr("Status, saved JSON path, or IRN / EWB numbers will appear here..."));
     auto* logWrap = new QWidget;
     auto* lw = new QVBoxLayout(logWrap);
     lw->setContentsMargins(12, 0, 12, 0);
@@ -207,23 +202,14 @@ GstOnlineDialog::GstOnlineDialog(storage::CompanySession* session, Target initia
         if (idx >= 0) m_voucherCombo->setCurrentIndex(idx);
     }
 
-    connect(m_showAdvChk, &QCheckBox::toggled, m_advBox, &QWidget::setVisible);
     connect(m_periodPreset, &QComboBox::currentIndexChanged, this, &GstOnlineDialog::onPeriodPresetChanged);
     connect(m_fromEdit, &QLineEdit::editingFinished, this, [this] { loadVouchers(); refreshPayloadPreview(); });
     connect(m_toEdit,   &QLineEdit::editingFinished, this, [this] { loadVouchers(); refreshPayloadPreview(); });
     connect(m_targetCombo,  &QComboBox::currentIndexChanged, this, [this] { refreshPayloadPreview(); });
     connect(m_voucherCombo, &QComboBox::currentIndexChanged, this, [this] { refreshPayloadPreview(); });
-    connect(saveCfgBtn, &QPushButton::clicked, this, &GstOnlineDialog::saveApiConfig);
-    connect(portalQuickBtn, &QPushButton::clicked, this, [this] {
-        const auto tgt = static_cast<Target>(m_targetCombo->currentIndex());
-        if (tgt == Target::EInvoice)      saveAndOpenPortal("https://einvoice1.gst.gov.in/");
-        else if (tgt == Target::EwayBill) saveAndOpenPortal("https://ewaybillgst.gov.in/");
-        else                              saveAndOpenPortal("https://services.gst.gov.in/services/login");
-    });
+    connect(saveJsonBtn, &QPushButton::clicked, this, [this] { saveAndOpenPortal(false, QString()); });
+    connect(saveGspBtn,  &QPushButton::clicked, this, &GstOnlineDialog::saveApiConfig);
     connect(m_uploadBtn, &QPushButton::clicked, this, &GstOnlineDialog::uploadOnline);
-    connect(bGst,  &QPushButton::clicked, this, [this] { saveAndOpenPortal("https://services.gst.gov.in/services/login"); });
-    connect(bEinv, &QPushButton::clicked, this, [this] { saveAndOpenPortal("https://einvoice1.gst.gov.in/"); });
-    connect(bEwb,  &QPushButton::clicked, this, [this] { saveAndOpenPortal("https://ewaybillgst.gov.in/"); });
     connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     refreshPayloadPreview();
@@ -293,7 +279,7 @@ void GstOnlineDialog::saveApiConfig() {
         QMessageBox::warning(this, windowTitle(), err);
         return;
     }
-    m_log->append(tr("[Saved] GST credentials & settings saved encrypted inside masters.zdb."));
+    m_log->append(tr("[Saved] Credentials saved encrypted inside masters.zdb."));
 }
 
 QByteArray GstOnlineDialog::currentPayloadJson(core::Voucher* selectedVoucherOut) const {
@@ -338,28 +324,21 @@ QString GstOnlineDialog::currentTargetUrl() const {
 
 void GstOnlineDialog::uploadOnline() {
     saveApiConfig();
-    const QString url = currentTargetUrl();
-    if (url.isEmpty()) {
-        const auto res = QMessageBox::question(this, windowTitle(),
-            tr("Indian Govt. GST / NIC servers require an authorized GSP API key (Client ID + Endpoint URL) for automated background upload "
-               "(unlike browser login which uses Username + Password + CAPTCHA).\n\n"
-               "No GSP API URL is configured yet.\nSave this period's JSON automatically and open the official GST Portal in your browser now?"),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
-        if (res == QMessageBox::Yes) {
-            const auto tgt = static_cast<Target>(m_targetCombo->currentIndex());
-            if (tgt == Target::EInvoice)      saveAndOpenPortal("https://einvoice1.gst.gov.in/");
-            else if (tgt == Target::EwayBill) saveAndOpenPortal("https://ewaybillgst.gov.in/");
-            else                              saveAndOpenPortal("https://services.gst.gov.in/services/login");
-        } else {
-            m_showAdvChk->setChecked(true);
-        }
-        return;
-    }
 
     core::Voucher targetVch;
     const QByteArray payload = currentPayloadJson(&targetVch);
     if (payload.isEmpty()) {
-        QMessageBox::warning(this, windowTitle(), tr("Nothing to upload (check period or select an invoice)."));
+        QMessageBox::warning(this, windowTitle(), tr("Nothing to upload (check Return Period or select an invoice)."));
+        return;
+    }
+
+    const QString url = currentTargetUrl();
+    if (url.isEmpty()) {
+        const auto tgt = static_cast<Target>(m_targetCombo->currentIndex());
+        const QString portal = (tgt == Target::EInvoice) ? QStringLiteral("https://einvoice1.gst.gov.in/")
+                             : (tgt == Target::EwayBill) ? QStringLiteral("https://ewaybillgst.gov.in/")
+                                                         : QStringLiteral("https://services.gst.gov.in/services/login");
+        saveAndOpenPortal(true, portal);
         return;
     }
 
@@ -370,11 +349,11 @@ void GstOnlineDialog::uploadOnline() {
 
     m_uploadBtn->setEnabled(false);
     if (authUrl.isEmpty()) {
-        sendUploadRequest(url, payload, QString(), targetVch, isEinv, isEwb);
+        sendUploadRequest(url, payload, QByteArray(), targetVch, isEinv, isEwb);
         return;
     }
 
-    m_log->append(tr("[Auth] Requesting token from %1...").arg(authUrl));
+    m_log->append(tr("[Auth] Authenticating..."));
     QNetworkRequest authReq{QUrl(authUrl)};
     authReq.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     authReq.setRawHeader("client_id", m_clientId->text().trimmed().toUtf8());
@@ -401,18 +380,18 @@ void GstOnlineDialog::uploadOnline() {
         }
         const QJsonObject obj = QJsonDocument::fromJson(resp).object();
         const QString token = pickJsonString(obj, {"access_token", "AuthToken", "authToken", "token"});
-        sendUploadRequest(url, payload, token, targetVch, isEinv, isEwb);
+        sendUploadRequest(url, payload, token.toUtf8(), targetVch, isEinv, isEwb);
     });
 }
 
-void GstOnlineDialog::sendUploadRequest(const QString& url, const QByteArray& payload, const QString& bearerToken,
+void GstOnlineDialog::sendUploadRequest(const QString& url, const QByteArray& payload, const QByteArray& bearerToken,
                                         const core::Voucher& targetVoucher, bool isEinvoice, bool isEwb) {
-    m_log->append(tr("[Upload] Posting JSON to %1...").arg(url));
+    m_log->append(tr("[Upload] Uploading JSON for selected period..."));
     QNetworkRequest req{QUrl(url)};
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     if (!bearerToken.isEmpty()) {
-        req.setRawHeader("Authorization", ("Bearer " + bearerToken).toUtf8());
-        req.setRawHeader("AuthToken", bearerToken.toUtf8());
+        req.setRawHeader("Authorization", "Bearer " + bearerToken);
+        req.setRawHeader("AuthToken", bearerToken);
     }
     if (!m_clientId->text().trimmed().isEmpty()) req.setRawHeader("client_id", m_clientId->text().trimmed().toUtf8());
     if (!m_clientSecret->text().isEmpty()) req.setRawHeader("client_secret", m_clientSecret->text().toUtf8());
@@ -453,7 +432,7 @@ void GstOnlineDialog::sendUploadRequest(const QString& url, const QByteArray& pa
     });
 }
 
-void GstOnlineDialog::saveAndOpenPortal(const QString& portalUrl) {
+void GstOnlineDialog::saveAndOpenPortal(bool autoSaveToDocs, const QString& portalUrl) {
     const QByteArray payload = currentPayloadJson();
     if (payload.isEmpty()) {
         QMessageBox::warning(this, windowTitle(), tr("No data generated for the selected period/option."));
@@ -466,15 +445,36 @@ void GstOnlineDialog::saveAndOpenPortal(const QString& portalUrl) {
                           : (m_targetCombo->currentIndex() == 1) ? QStringLiteral("GSTR3B")
                           : (m_targetCombo->currentIndex() == 2) ? QStringLiteral("eInvoice")
                                                                  : QStringLiteral("eWayBill");
-    const QString defName = QDir::homePath() + QString("/%1_%2.json").arg(kindTag, fp);
-    const QString path = QFileDialog::getSaveFileName(this, tr("Save JSON before opening portal"), defName, tr("JSON (*.json)"));
-    if (path.isEmpty()) return;
+
+    QString path;
+    if (autoSaveToDocs) {
+        const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        const QString dirPath = (docs.isEmpty() ? QDir::homePath() : docs) + QStringLiteral("/ZBooks_GST");
+        QDir().mkpath(dirPath);
+        path = dirPath + QString("/%1_%2_%3.json").arg(kindTag, fp, QDateTime::currentDateTime().toString("HHmmss"));
+    } else {
+        const QString defName = QDir::homePath() + QString("/%1_%2.json").arg(kindTag, fp);
+        path = QFileDialog::getSaveFileName(this, tr("Export GST JSON"), defName, tr("JSON (*.json)"));
+        if (path.isEmpty()) return;
+    }
+
     QFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) {
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         QMessageBox::warning(this, windowTitle(), tr("Cannot write file:\n%1").arg(path));
         return;
     }
     f.write(payload);
-    QDesktopServices::openUrl(QUrl(portalUrl));
-    m_log->append(tr("[Portal] Saved %1 (%2 to %3) and opened %4.").arg(path, from.toString("dd-MMM-yyyy"), to.toString("dd-MMM-yyyy"), portalUrl));
+    f.close();
+
+    if (!m_apiUser->text().trimmed().isEmpty()) {
+        QGuiApplication::clipboard()->setText(m_apiUser->text().trimmed());
+    }
+    if (!portalUrl.isEmpty()) {
+        QDesktopServices::openUrl(QUrl(portalUrl));
+        m_log->append(tr("[Ready] JSON saved automatically to:\n%1\n"
+                         "Govt. portal opened (Username copied to clipboard — log in with CAPTCHA/OTP and upload the file above).")
+                      .arg(path));
+    } else {
+        m_log->append(tr("[Exported] Saved JSON to:\n%1").arg(path));
+    }
 }

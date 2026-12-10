@@ -40,6 +40,7 @@ private:
     void openTdlManager();
     void openExchangeMenu();
     void openDataMenu();
+    void openImportMenu();
     void openShareMenu();
     void openTallyConnect(const QString& initialDir = QString(), const QString& initialCompany = QString());
     void triggerTopExport();
@@ -53,6 +54,7 @@ private:
     QPushButton* m_companyMenuBtn = nullptr;
     QPushButton* m_dataBtn = nullptr;
     QPushButton* m_syncBtn = nullptr;
+    QPushButton* m_importBtn = nullptr;
     QPushButton* m_exportBtn = nullptr;
     QPushButton* m_shareBtn = nullptr;
     QPushButton* m_printBtn = nullptr;

@@ -1,7 +1,6 @@
 #include "ui/VoucherScreen.h"
 #include <QCheckBox>
 #include <QComboBox>
-#include <QCompleter>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -10,6 +9,7 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -53,6 +53,7 @@ VoucherScreen::VoucherScreen(storage::CompanySession* session, const QString& ty
     m_curDate = m_session->lastVoucherDate.isValid() ? m_session->lastVoucherDate : QDate::currentDate();
     buildUi();
     loadMasters();
+    loadConfigFromProfile();
     if (isInvoiceType()) {
         m_mode = m_stockItems.isEmpty() ? InvoiceMode::AccountingInvoice : InvoiceMode::ItemInvoice;
     } else if (isOrderOrInvType()) {
@@ -106,6 +107,7 @@ VoucherScreen::VoucherScreen(storage::CompanySession* session, const core::Vouch
     }
     buildUi();
     loadMasters();
+    loadConfigFromProfile();
     clearForm();
     populate(v);
 }
@@ -168,36 +170,32 @@ void VoucherScreen::buildUi() {
     m_itemHeaderHost = new QWidget;
     auto* ih = new QGridLayout(m_itemHeaderHost);
     ih->setContentsMargins(16, 4, 16, 6);
-    ih->setVerticalSpacing(3);
+    ih->setVerticalSpacing(2);
     ih->setColumnMinimumWidth(0, 145);
-    ih->setColumnStretch(1, 1);
-    ih->setColumnMinimumWidth(2, 220);
+    ih->setColumnStretch(1, 0);
+    ih->setColumnStretch(2, 1);
 
     m_itemParty = new QLineEdit;
+    m_itemParty->setMinimumWidth(280);
+    m_itemParty->setMaximumWidth(420);
     m_itemPartyModel = new QStringListModel(m_itemParty);
-    auto* pc = new QCompleter(m_itemPartyModel, m_itemParty);
-    pc->setCaseSensitivity(Qt::CaseInsensitive);
-    pc->setFilterMode(Qt::MatchContains);
-    m_itemParty->setCompleter(pc);
-    m_partyBalLabel = new QLabel;
+    m_partyBalLabel = new QLabel(tr("Current balance :"));
     m_partyBalLabel->setObjectName("voucherBalanceHint");
 
     m_itemAcctLabel = new QLabel(tr("Sales ledger"));
     m_itemAccount = new QLineEdit;
+    m_itemAccount->setMinimumWidth(280);
+    m_itemAccount->setMaximumWidth(420);
     m_itemAccountModel = new QStringListModel(m_itemAccount);
-    auto* ac = new QCompleter(m_itemAccountModel, m_itemAccount);
-    ac->setCaseSensitivity(Qt::CaseInsensitive);
-    ac->setFilterMode(Qt::MatchContains);
-    m_itemAccount->setCompleter(ac);
-    m_acctBalLabel = new QLabel;
+    m_acctBalLabel = new QLabel(tr("Current balance :"));
     m_acctBalLabel->setObjectName("voucherBalanceHint");
 
-    ih->addWidget(new QLabel(tr("Party A/c name")), 0, 0);
+    ih->addWidget(new QLabel(tr("Party A/c name  :")), 0, 0);
     ih->addWidget(m_itemParty, 0, 1);
-    ih->addWidget(m_partyBalLabel, 0, 2);
-    ih->addWidget(m_itemAcctLabel, 1, 0);
-    ih->addWidget(m_itemAccount, 1, 1);
-    ih->addWidget(m_acctBalLabel, 1, 2);
+    ih->addWidget(m_partyBalLabel, 1, 1);
+    ih->addWidget(m_itemAcctLabel, 2, 0);
+    ih->addWidget(m_itemAccount, 2, 1);
+    ih->addWidget(m_acctBalLabel, 3, 1);
     v->addWidget(m_itemHeaderHost);
 
     auto* rule = new QFrame;
@@ -259,11 +257,12 @@ void VoucherScreen::buildUi() {
     m_totals->setContentsMargins(16, 4, 16, 4);
     v->addWidget(m_totals);
 
-    auto* nl = new QFormLayout;
+    m_narHost = new QWidget;
+    auto* nl = new QFormLayout(m_narHost);
     nl->setContentsMargins(16, 4, 16, 6);
     m_narration = new QLineEdit;
     nl->addRow(tr("Narration :"), m_narration);
-    v->addLayout(nl);
+    v->addWidget(m_narHost);
 
     m_status = new QLabel;
     m_status->setContentsMargins(16, 2, 16, 4);
@@ -401,7 +400,7 @@ QList<ButtonSpec> VoucherScreen::buttons() {
 
     const bool printable = (isInvoiceType() || m_type == "Payment" || m_type == "Contra") && (m_editing || m_hasLastSaved);
     const QString printLbl = (m_type == "Payment" || m_type == "Contra") ? tr("Print Cheque") : tr("Print PDF");
-    b.push_back(ButtonSpec{"Alt+P", printLbl, QKeySequence("Alt+P"), [this] { printCurrentOrLast(); },
+    b.push_back(ButtonSpec{"Alt+P", printLbl, QKeySequence(), [this] { printCurrentOrLast(); },
                            true, printable, true});
     b.push_back(ButtonSpec{"Alt+D", tr("Delete"), QKeySequence("Alt+D"), [this] { deleteVoucher(); },
                            true, m_editing});
@@ -415,11 +414,17 @@ QList<ButtonSpec> VoucherScreen::buttons() {
 
 void VoucherScreen::onShown() {
     loadMasters();
+    loadConfigFromProfile();
+    updateModeUi();
     for (Row& r : m_rows) updateCompleter(r);
     updateItemCompleters();
     refreshLiveBalances();
     if (m_lastFocus) m_lastFocus->setFocus();
-    else { m_date->setFocus(); m_date->selectAll(); }
+    else if (!m_editing && m_skipDate) {
+        if (usesItemGrid() && isInvoiceType()) m_itemParty->setFocus();
+        else if (usesItemGrid() && !m_itemRows.isEmpty()) m_itemRows[0].item->setFocus();
+        else if (!m_rows.isEmpty()) focusRowStart(0);
+    } else { m_date->setFocus(); m_date->selectAll(); }
 }
 
 bool VoucherScreen::confirmClose() {
@@ -429,6 +434,20 @@ bool VoucherScreen::confirmClose() {
 }
 
 // ---------------------------------------------------------------- state
+void VoucherScreen::loadConfigFromProfile() {
+    if (!m_session) return;
+    const core::CompanyProfile p = m_session->profile();
+    m_showBalances  = p.cfgShowBalances;
+    m_showDiscount  = p.cfgShowDiscount && p.featDiscountCol;
+    m_showRef       = p.cfgShowRef;
+    m_showSupply    = p.cfgShowSupply;
+    m_showNarration = p.cfgShowNarration;
+    m_skipDate      = p.cfgSkipDate;
+    m_showSideList  = p.cfgShowSideList;
+    m_warnNegCash   = p.cfgWarnNegCash;
+    m_autoGst       = p.cfgAutoGst && p.featGst;
+}
+
 void VoucherScreen::loadMasters() {
     m_ledgers = m_session->ledgers().list();
     m_stockItems = m_session->stockItems().list();
@@ -448,10 +467,10 @@ void VoucherScreen::refreshLiveBalances() {
         return;
     }
     auto balStr = [&](const core::Ledger* l) -> QString {
-        if (!l) return {};
+        if (!l) return tr("Current balance :");
         const core::Paise bal = m_booksSnapshot.totals.value(l->id).closing();
-        QString s = tr("Cur Bal: %1").arg(bal == 0 ? QStringLiteral("0.00") : core::formatBalance(bal));
-        if (!l->gstin.isEmpty()) s += QString("  |  GSTIN: %1").arg(l->gstin);
+        QString s = tr("Current balance : %1").arg(bal == 0 ? QStringLiteral("0.00") : core::formatBalance(bal));
+        if (!l->gstin.isEmpty()) s += QString("   (GSTIN: %1)").arg(l->gstin);
         return s;
     };
     m_partyBalLabel->setText(balStr(ledgerByName(m_itemParty->text())));
@@ -479,10 +498,11 @@ void VoucherScreen::updateModeUi() {
     const bool itemM = usesItemGrid();
     const bool acctM = inv && (m_mode == InvoiceMode::AccountingInvoice);
 
-    m_refLabel->setVisible((inv || invOrOrd) && m_showRef);
-    m_refNo->setVisible((inv || invOrOrd) && m_showRef);
-    m_supplyLabel->setVisible(inv && m_mode != InvoiceMode::AsVoucher);
-    m_supply->setVisible(inv && m_mode != InvoiceMode::AsVoucher);
+    const bool showRefRow = (inv || invOrOrd) && m_showRef && (m_type != "Sales" || !m_refNo->text().trimmed().isEmpty());
+    m_refLabel->setVisible(showRefRow);
+    m_refNo->setVisible(showRefRow);
+    m_supplyLabel->setVisible(inv && m_mode != InvoiceMode::AsVoucher && m_showSupply);
+    m_supply->setVisible(inv && m_mode != InvoiceMode::AsVoucher && m_showSupply);
 
     m_itemHeaderHost->setVisible(inv && m_mode == InvoiceMode::ItemInvoice);
     m_itemGridHost->setVisible(itemM);
@@ -490,7 +510,9 @@ void VoucherScreen::updateModeUi() {
     for (const ItemRow& r : m_itemRows) r.disc->setVisible(m_showDiscount);
 
     m_gridHost->setVisible(!itemM);
-    m_taxBox->setVisible(inv && (itemM || acctM));
+    m_taxBox->setVisible(inv && (itemM || acctM) && m_autoGst);
+    if (m_narHost) m_narHost->setVisible(m_showNarration);
+    if (!m_showSideList && m_sidePanel) m_sidePanel->setVisible(false);
     m_badge->setObjectName((itemM || acctM) ? "voucherBadgeInvoice" : "voucherBadge");
     m_badge->style()->unpolish(m_badge);
     m_badge->style()->polish(m_badge);
@@ -554,16 +576,43 @@ void VoucherScreen::openOtherVouchers() {
 void VoucherScreen::openConfigure() {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Voucher Configuration (F12)"));
+    dlg.setMinimumWidth(520);
     auto* v = new QVBoxLayout(&dlg);
-    auto* cBal = new QCheckBox(tr("Show Current Balance & Stock Available hints"));
-    auto* cDisc = new QCheckBox(tr("Show Discount % column in Item Invoice"));
-    auto* cRef = new QCheckBox(tr("Provide Supplier Invoice / Reference No. field"));
-    cBal->setChecked(m_showBalances);
-    cDisc->setChecked(m_showDiscount);
-    cRef->setChecked(m_showRef);
-    v->addWidget(cBal);
-    v->addWidget(cDisc);
-    v->addWidget(cRef);
+
+    auto mkYN = [](bool val) {
+        auto* cb = new QComboBox;
+        cb->addItems({QObject::tr("Yes"), QObject::tr("No")});
+        cb->setCurrentIndex(val ? 0 : 1);
+        cb->setFixedWidth(78);
+        return cb;
+    };
+    auto isYes = [](QComboBox* cb) { return cb->currentIndex() == 0; };
+
+    auto* gGen = new QGroupBox(tr("General Details"));
+    auto* fg = new QFormLayout(gGen);
+    auto* cSkipDt  = mkYN(m_skipDate);
+    auto* cRef     = mkYN(m_showRef);
+    auto* cWarnCsh = mkYN(m_warnNegCash);
+    auto* cNar     = mkYN(m_showNarration);
+    fg->addRow(tr("Skip the Date field during creation"),           cSkipDt);
+    fg->addRow(tr("Provide Reference No. and Date"),                cRef);
+    fg->addRow(tr("Warn on Negative Cash Balance"),                 cWarnCsh);
+    fg->addRow(tr("Provide Narration for each Voucher"),            cNar);
+    v->addWidget(gGen);
+
+    auto* gPty = new QGroupBox(tr("Ledger, GST & Inventory Details"));
+    auto* fp = new QFormLayout(gPty);
+    auto* cBal     = mkYN(m_showBalances);
+    auto* cSide    = mkYN(m_showSideList);
+    auto* cSupply  = mkYN(m_showSupply);
+    auto* cDisc    = mkYN(m_showDiscount);
+    auto* cAutoGst = mkYN(m_autoGst);
+    fp->addRow(tr("Show Current Balances of Ledgers"),              cBal);
+    fp->addRow(tr("Show List of Ledgers / Items panel on focus"),   cSide);
+    fp->addRow(tr("Show Supply Type (Intra / Inter-State GST)"),    cSupply);
+    fp->addRow(tr("Provide Discount % column in Item Invoice"),     cDisc);
+    fp->addRow(tr("Calculate GST duties automatically in Invoice"), cAutoGst);
+    v->addWidget(gPty);
 
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     v->addWidget(box);
@@ -571,11 +620,32 @@ void VoucherScreen::openConfigure() {
     connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return;
 
-    m_showBalances = cBal->isChecked();
-    m_showDiscount = cDisc->isChecked();
-    m_showRef = cRef->isChecked();
+    m_skipDate      = isYes(cSkipDt);
+    m_showRef       = isYes(cRef);
+    m_warnNegCash   = isYes(cWarnCsh);
+    m_showNarration = isYes(cNar);
+    m_showBalances  = isYes(cBal);
+    m_showSideList  = isYes(cSide);
+    m_showSupply    = isYes(cSupply);
+    m_showDiscount  = isYes(cDisc);
+    m_autoGst       = isYes(cAutoGst);
+
+    core::CompanyProfile p = m_session->profile();
+    p.cfgSkipDate      = m_skipDate;
+    p.cfgShowRef       = m_showRef;
+    p.cfgWarnNegCash   = m_warnNegCash;
+    p.cfgShowNarration = m_showNarration;
+    p.cfgShowBalances  = m_showBalances;
+    p.cfgShowSideList  = m_showSideList;
+    p.cfgShowSupply    = m_showSupply;
+    p.cfgShowDiscount  = m_showDiscount;
+    p.cfgAutoGst       = m_autoGst;
+    QString err;
+    m_session->saveProfile(p, &err);
+
     updateModeUi();
     refreshLiveBalances();
+    refreshTotals();
 }
 
 QString VoucherScreen::signature() const {
@@ -625,8 +695,15 @@ void VoucherScreen::setType(const QString& type) {
     clearForm();
     emit chromeChanged();
     m_lastFocus = nullptr;
-    m_date->setFocus();
-    m_date->selectAll();
+    if (m_skipDate) {
+        if (usesItemGrid() && isInvoiceType()) m_itemParty->setFocus();
+        else if (usesItemGrid() && !m_itemRows.isEmpty()) m_itemRows[0].item->setFocus();
+        else if (!m_rows.isEmpty()) focusRowStart(0);
+        else { m_date->setFocus(); m_date->selectAll(); }
+    } else {
+        m_date->setFocus();
+        m_date->selectAll();
+    }
 }
 
 void VoucherScreen::clearForm() {
@@ -675,10 +752,6 @@ int VoucherScreen::addRow(bool isDebit, core::Paise amount) {
     if (amount > 0) r.amount->setText(core::formatRupees(amount));
 
     r.model = new QStringListModel(r.ledger);
-    auto* comp = new QCompleter(r.model, r.ledger);
-    comp->setCaseSensitivity(Qt::CaseInsensitive);
-    comp->setFilterMode(Qt::MatchContains);
-    r.ledger->setCompleter(comp);
 
     const struct { QWidget* w; int role; } parts[] = {{r.side, RSide}, {r.ledger, RLedger}, {r.amount, RAmount}};
     for (const auto& p : parts) {
@@ -720,10 +793,6 @@ int VoucherScreen::addItemRow() {
     r.amount = new QLineEdit; r.amount->setAlignment(Qt::AlignRight); r.amount->setPlaceholderText("0.00");
 
     r.model = new QStringListModel(r.item);
-    auto* comp = new QCompleter(r.model, r.item);
-    comp->setCaseSensitivity(Qt::CaseInsensitive);
-    comp->setFilterMode(Qt::MatchContains);
-    r.item->setCompleter(comp);
 
     const struct { QWidget* w; int role; } parts[] = {
         {r.item, RItemName}, {r.qty, RItemQty}, {r.rate, RItemRate}, {r.disc, RItemDisc}, {r.amount, RItemAmount}
@@ -878,8 +947,48 @@ bool VoucherScreen::eventFilter(QObject* w, QEvent* e) {
         if (k->key() == Qt::Key_A && (k->modifiers() & Qt::ControlModifier)) { e->ignore(); return true; }
     } else if (e->type() == QEvent::KeyPress) {
         auto* k = static_cast<QKeyEvent*>(e);
+        auto* wid = qobject_cast<QWidget*>(w);
+        const int role = wid ? wid->property(kRole).toInt() : 0;
+        const int idx  = (wid && wid->property(kRowIdx).isValid()) ? wid->property(kRowIdx).toInt() : -1;
+        const bool isListField = (role == RItemParty || role == RItemAccount || role == RLedger || role == RItemName);
+
+        if (isListField && m_sidePanel && m_sidePanel->isVisible() && m_sideList && m_sideList->count() > 0) {
+            if (k->key() == Qt::Key_Down || k->key() == Qt::Key_Up ||
+                k->key() == Qt::Key_PageDown || k->key() == Qt::Key_PageUp) {
+                int step = 0;
+                if (k->key() == Qt::Key_Down) step = 1;
+                else if (k->key() == Qt::Key_Up) step = -1;
+                else if (k->key() == Qt::Key_PageDown) step = 8;
+                else step = -8;
+                const int cur = m_sideList->currentRow();
+                const int next = qBound(0, (cur < 0 ? 0 : cur + step), m_sideList->count() - 1);
+                m_sideList->setCurrentRow(next);
+                m_sideList->scrollToItem(m_sideList->item(next));
+                m_sideList->setProperty("zNavigated", true);
+                return true;
+            }
+            if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) {
+                auto* le = qobject_cast<QLineEdit*>(wid);
+                const QString txt = le ? le->text().trimmed() : QString();
+                const bool emptyEndOfList =
+                    (role == RItemName && idx >= 1 && idx == m_itemRows.size() - 1 && txt.isEmpty()) ||
+                    (role == RLedger && isInvoiceType() && m_mode == InvoiceMode::AccountingInvoice &&
+                     idx >= 2 && idx == m_rows.size() - 1 && txt.isEmpty());
+                const bool navigated = m_sideList->property("zNavigated").toBool();
+                const bool exactMatch = (role == RItemName) ? (stockItemByName(txt) != nullptr) : (ledgerByName(txt) != nullptr);
+                if (!emptyEndOfList && (navigated || !exactMatch) && le && m_sideList->currentItem()) {
+                    QListWidgetItem* pick = m_sideList->currentItem();
+                    if (pick->data(Qt::UserRole).toString() == "__CREATE__") {
+                        if (m_sideIsStock) emit openScreen(new StockItemScreen(m_session));
+                        else               emit openScreen(new CreateLedgerScreen(m_session));
+                        return true;
+                    }
+                    le->setText(pick->text());
+                }
+            }
+        }
         if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) {
-            handleEnter(qobject_cast<QWidget*>(w));
+            handleEnter(wid);
             return true;
         }
     }
@@ -888,7 +997,7 @@ bool VoucherScreen::eventFilter(QObject* w, QEvent* e) {
 
 void VoucherScreen::refreshSidePanel(QWidget* focusW) {
     if (!m_sidePanel || !m_sideList) return;
-    if (!focusW) { m_sidePanel->setVisible(false); return; }
+    if (!m_showSideList || !focusW) { m_sidePanel->setVisible(false); return; }
     const int role = focusW->property(kRole).toInt();
     const int idx  = focusW->property(kRowIdx).isValid() ? focusW->property(kRowIdx).toInt() : -1;
 
@@ -925,6 +1034,7 @@ void VoucherScreen::refreshSidePanel(QWidget* focusW) {
         }
     }
     if (m_sideList->count() > 1) m_sideList->setCurrentRow(1);
+    m_sideList->setProperty("zNavigated", false);
     m_sidePanel->setVisible(true);
 }
 
@@ -964,6 +1074,14 @@ bool VoucherScreen::resolveLedgerField(QLineEdit* edit, bool isDr) {
         return false;
     }
     edit->setText(found->name);
+    if (edit == m_itemParty && m_session) {
+        const QString myGstin = m_session->profile().gstin.trimmed();
+        if (found->gstin.size() >= 2 && myGstin.size() >= 2) {
+            const bool sameState = found->gstin.left(2).compare(myGstin.left(2), Qt::CaseInsensitive) == 0;
+            m_supply->setCurrentIndex(sameState ? 0 : 1);
+            refreshTotals();
+        }
+    }
     refreshLiveBalances();
     m_status->clear();
     return true;
@@ -1012,14 +1130,14 @@ void VoucherScreen::handleEnter(QWidget* w) {
     switch (role) {
     case RDate:
         if (commitDate()) {
-            if ((isInvoiceType() || isOrderOrInvType()) && m_showRef) m_refNo->setFocus();
-            else if (isInvoiceType() && m_mode != InvoiceMode::AsVoucher) m_supply->setFocus();
+            if (m_refNo->isVisible()) m_refNo->setFocus();
+            else if (isInvoiceType() && m_mode == InvoiceMode::ItemInvoice) m_itemParty->setFocus();
             else if (isOrderOrInvType()) { if (m_itemRows.isEmpty()) addItemRow(); m_itemRows[0].item->setFocus(); }
             else focusRowStart(0);
         }
         break;
     case RRefNo:
-        if (isInvoiceType() && m_mode != InvoiceMode::AsVoucher) m_supply->setFocus();
+        if (isInvoiceType() && m_mode == InvoiceMode::ItemInvoice) m_itemParty->setFocus();
         else if (isOrderOrInvType()) { if (m_itemRows.isEmpty()) addItemRow(); m_itemRows[0].item->setFocus(); }
         else focusRowStart(0);
         break;
@@ -1530,6 +1648,24 @@ void VoucherScreen::accept() {
     const QString problem = core::validateVoucher(v, byId);
     if (!problem.isEmpty()) { showError(problem); return; }
 
+    if (m_warnNegCash && !m_editing) {
+        for (const core::VoucherEntry& e : v.entries) {
+            if (!e.isDebit && byId.value(e.ledgerId).groupId == "grp.cash") {
+                const core::Paise cur = m_booksSnapshot.totals.value(e.ledgerId).closing();
+                if (cur - e.amount < 0) {
+                    const auto r = QMessageBox::question(this, tr("Negative Cash Warning"),
+                        tr("Cash ledger \"%1\" balance (%2) will become negative (%3).\nContinue anyway?")
+                            .arg(byId.value(e.ledgerId).name,
+                                 core::formatBalance(cur),
+                                 core::formatBalance(cur - e.amount)),
+                        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                    if (r != QMessageBox::Yes) return;
+                    break;
+                }
+            }
+        }
+    }
+
     if (m_editing) {
         v.id = m_editId;
         v.number = m_number;
@@ -1561,8 +1697,15 @@ void VoucherScreen::accept() {
     const QString printHint = (v.type == "Payment" || v.type == "Contra") ? tr("Print Cheque") : tr("print PDF");
     showOk(tr("%1 voucher no. %2 saved. (Press Alt+P to %3)").arg(v.type).arg(v.number).arg(printHint));
     m_lastFocus = nullptr;
-    m_date->setFocus();
-    m_date->selectAll();
+    if (m_skipDate) {
+        if (usesItemGrid() && isInvoiceType()) m_itemParty->setFocus();
+        else if (usesItemGrid() && !m_itemRows.isEmpty()) m_itemRows[0].item->setFocus();
+        else if (!m_rows.isEmpty()) focusRowStart(0);
+        else { m_date->setFocus(); m_date->selectAll(); }
+    } else {
+        m_date->setFocus();
+        m_date->selectAll();
+    }
 }
 
 void VoucherScreen::printCurrentOrLast() {
@@ -1695,7 +1838,7 @@ VoucherScreen::Invoice VoucherScreen::computeAccountingInvoice(bool strict) cons
         }
         lines.push_back({l->id, a, !pDr});
         inv.total += a;
-        if ((l->groupId == "grp.sales" || l->groupId == "grp.purchase") && l->gstRateBp > 0) {
+        if (m_autoGst && (l->groupId == "grp.sales" || l->groupId == "grp.purchase") && l->gstRateBp > 0) {
             const core::GstAmounts g = core::gstOn(a, l->gstRateBp, interState());
             inv.taxable += a;
             inv.cgst += g.cgst; inv.sgst += g.sgst; inv.igst += g.igst;
@@ -1760,7 +1903,7 @@ VoucherScreen::Invoice VoucherScreen::computeItemInvoice(bool strict) const {
         itemSubtotal += amt;
         inv.total += amt;
 
-        if (isInvoiceType()) {
+        if (m_autoGst && isInvoiceType()) {
             const int effRateBp = (item->gstRateBp > 0) ? item->gstRateBp : (acct ? acct->gstRateBp : 0);
             if (effRateBp > 0) {
                 const core::GstAmounts g = core::gstOn(amt, effRateBp, interState());

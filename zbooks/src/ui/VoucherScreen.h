@@ -92,6 +92,7 @@ private:
     void updateModeUi();
 
     void loadMasters();
+    void loadConfigFromProfile();
     void refreshLiveBalances();
     void refreshSidePanel(QWidget* focusW);
     void setType(const QString& type);
@@ -140,6 +141,12 @@ private:
     bool m_showBalances = true;
     bool m_showDiscount = true;
     bool m_showRef = true;
+    bool m_showSupply = true;
+    bool m_showNarration = true;
+    bool m_skipDate = false;
+    bool m_showSideList = true;
+    bool m_warnNegCash = true;
+    bool m_autoGst = true;
     core::Voucher m_lastSaved;
     QString m_editId;
     QDate m_origDate;
@@ -170,6 +177,7 @@ private:
     QGridLayout* m_itemGrid = nullptr;
 
     QFrame* m_sidePanel = nullptr;
+    QWidget* m_narHost = nullptr;
     QLabel* m_sideTitle = nullptr;
     QListWidget* m_sideList = nullptr;
     QPointer<QLineEdit> m_sideTargetEdit;

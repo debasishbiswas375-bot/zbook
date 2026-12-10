@@ -62,6 +62,8 @@ public:
     QString title() const override { return tr("Payroll Pay Sheet"); }
     QList<ButtonSpec> buttons() override;
     void onShown() override;
+    bool canPrint() const override { return true; }
+    void triggerPrint() override { printSelectedPayslip(); }
 
 private:
     void reload();

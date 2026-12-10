@@ -208,6 +208,11 @@ bool CompanySession::backupTo(const QString& destDir, QString* err) {
 
 core::CompanyProfile CompanySession::profile() {
     core::CompanyProfile p;
+    auto asBool = [](const QString& v, bool def) {
+        if (v == "1" || v.compare("true", Qt::CaseInsensitive) == 0 || v.compare("Yes", Qt::CaseInsensitive) == 0) return true;
+        if (v == "0" || v.compare("false", Qt::CaseInsensitive) == 0 || v.compare("No", Qt::CaseInsensitive) == 0) return false;
+        return def;
+    };
     Stmt st(m_masters, "SELECT key, value FROM company_settings");
     while (st.step()) {
         const QString k = st.text(0);
@@ -224,6 +229,36 @@ core::CompanyProfile CompanySession::profile() {
         else if (k == "gsp_client_secret") p.gspClientSecret = v;
         else if (k == "gsp_username") p.gspUsername = v;
         else if (k == "gsp_password") p.gspPassword = v;
+        else if (k == "f11_accounts") p.featAccounts = asBool(v, true);
+        else if (k == "f11_billwise") p.featBillWise = asBool(v, true);
+        else if (k == "f11_cost") p.featCostCentres = asBool(v, true);
+        else if (k == "f11_interest") p.featInterest = asBool(v, true);
+        else if (k == "f11_inventory") p.featInventory = asBool(v, true);
+        else if (k == "f11_acc_inv") p.featIntegrateAccInv = asBool(v, true);
+        else if (k == "f11_godowns") p.featGodowns = asBool(v, true);
+        else if (k == "f11_batches") p.featBatches = asBool(v, true);
+        else if (k == "f11_orders") p.featOrders = asBool(v, true);
+        else if (k == "f11_disc") p.featDiscountCol = asBool(v, true);
+        else if (k == "f11_gst") p.featGst = asBool(v, true);
+        else if (k == "f11_gst_reg") p.gstRegType = v.isEmpty() ? QStringLiteral("Regular") : v;
+        else if (k == "f11_einv") p.featEinvoice = asBool(v, true);
+        else if (k == "f11_ewb") p.featEwb = asBool(v, true);
+        else if (k == "f11_tds") p.featTds = asBool(v, true);
+        else if (k == "f11_payroll") p.featPayroll = asBool(v, true);
+        else if (k == "f12_v_bal") p.cfgShowBalances = asBool(v, true);
+        else if (k == "f12_v_disc") p.cfgShowDiscount = asBool(v, true);
+        else if (k == "f12_v_ref") p.cfgShowRef = asBool(v, true);
+        else if (k == "f12_v_sup") p.cfgShowSupply = asBool(v, true);
+        else if (k == "f12_v_nar") p.cfgShowNarration = asBool(v, true);
+        else if (k == "f12_v_skipdt") p.cfgSkipDate = asBool(v, false);
+        else if (k == "f12_v_side") p.cfgShowSideList = asBool(v, true);
+        else if (k == "f12_v_negcash") p.cfgWarnNegCash = asBool(v, true);
+        else if (k == "f12_v_autogst") p.cfgAutoGst = asBool(v, true);
+        else if (k == "f12_r_open") p.repShowOpening = asBool(v, true);
+        else if (k == "f12_r_txns") p.repShowTxns = asBool(v, true);
+        else if (k == "f12_r_close") p.repShowClosing = asBool(v, true);
+        else if (k == "f12_r_zero") p.repShowZero = asBool(v, false);
+        else if (k == "f12_r_scale") p.repScale = v.toInt();
     }
     return p;
 }
@@ -237,12 +272,29 @@ bool CompanySession::saveProfile(const core::CompanyProfile& p, QString* err) {
             if (!st.run()) { if (e) *e = st.error(); return false; }
             return true;
         };
+        auto bstr = [](bool b) { return b ? QStringLiteral("1") : QStringLiteral("0"); };
         return put("gstin", p.gstin.toUpper()) && put("state_name", p.stateName) && put("address", p.address) &&
                put("gsp_auth_url", p.gspAuthUrl) && put("gsp_einv_url", p.gspEinvoiceUrl) &&
                put("gsp_ewb_url", p.gspEwbUrl) && put("gsp_gstr1_url", p.gspGstr1Url) &&
                put("gsp_gstr3b_url", p.gspGstr3bUrl) && put("gsp_client_id", p.gspClientId) &&
                put("gsp_client_secret", p.gspClientSecret) && put("gsp_username", p.gspUsername) &&
-               put("gsp_password", p.gspPassword);
+               put("gsp_password", p.gspPassword) &&
+               put("f11_accounts", bstr(p.featAccounts)) && put("f11_billwise", bstr(p.featBillWise)) &&
+               put("f11_cost", bstr(p.featCostCentres)) && put("f11_interest", bstr(p.featInterest)) &&
+               put("f11_inventory", bstr(p.featInventory)) && put("f11_acc_inv", bstr(p.featIntegrateAccInv)) &&
+               put("f11_godowns", bstr(p.featGodowns)) && put("f11_batches", bstr(p.featBatches)) &&
+               put("f11_orders", bstr(p.featOrders)) && put("f11_disc", bstr(p.featDiscountCol)) &&
+               put("f11_gst", bstr(p.featGst)) && put("f11_gst_reg", p.gstRegType) &&
+               put("f11_einv", bstr(p.featEinvoice)) && put("f11_ewb", bstr(p.featEwb)) &&
+               put("f11_tds", bstr(p.featTds)) && put("f11_payroll", bstr(p.featPayroll)) &&
+               put("f12_v_bal", bstr(p.cfgShowBalances)) && put("f12_v_disc", bstr(p.cfgShowDiscount)) &&
+               put("f12_v_ref", bstr(p.cfgShowRef)) && put("f12_v_sup", bstr(p.cfgShowSupply)) &&
+               put("f12_v_nar", bstr(p.cfgShowNarration)) && put("f12_v_skipdt", bstr(p.cfgSkipDate)) &&
+               put("f12_v_side", bstr(p.cfgShowSideList)) && put("f12_v_negcash", bstr(p.cfgWarnNegCash)) &&
+               put("f12_v_autogst", bstr(p.cfgAutoGst)) &&
+               put("f12_r_open", bstr(p.repShowOpening)) && put("f12_r_txns", bstr(p.repShowTxns)) &&
+               put("f12_r_close", bstr(p.repShowClosing)) && put("f12_r_zero", bstr(p.repShowZero)) &&
+               put("f12_r_scale", QString::number(p.repScale));
     }, err);
 }
 

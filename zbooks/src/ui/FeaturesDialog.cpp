@@ -1,7 +1,11 @@
 #include "ui/FeaturesDialog.h"
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDate>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -16,43 +20,98 @@
 #include "storage/CompanySession.h"
 
 FeaturesDialog::FeaturesDialog(storage::CompanySession* session, QWidget* parent) : QDialog(parent) {
-    setWindowTitle(tr("Company Features (F11)"));
-    setMinimumWidth(520);
+    setWindowTitle(tr("Company Features Alteration (F11)"));
+    setMinimumSize(760, 560);
 
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 12);
-    v->setSpacing(10);
+    v->setSpacing(8);
 
-    auto* header = new QLabel(tr("Company Features  —  %1").arg(session->manifest().companyName));
+    auto* header = new QLabel(tr("Company Features Alteration  —  %1").arg(session->manifest().companyName));
     header->setObjectName("gatewayHeader");
     v->addWidget(header);
 
-    auto* form = new QFormLayout;
-    form->setContentsMargins(18, 8, 18, 4);
-    form->setSpacing(8);
-
-    const auto ledgers = session->ledgers().list();
-    int gstLedgers = 0, tdsLedgers = 0;
-    for (const core::Ledger& l : ledgers) {
-        if (l.taxKind == "CGST" || l.taxKind == "SGST" || l.taxKind == "IGST") ++gstLedgers;
-        else if (l.taxKind == "TDS") ++tdsLedgers;
-    }
-
+    const core::CompanyProfile prof = session->profile();
     const QDate pFrom = session->periodFrom.isValid()
         ? session->periodFrom : QDate(core::fyStartYear(QDate::currentDate()), 4, 1);
     const QDate pTo = session->periodTo.isValid()
         ? session->periodTo : QDate(core::fyStartYear(QDate::currentDate()) + 1, 3, 31);
-    const QDate curDate = session->lastVoucherDate.isValid()
-        ? session->lastVoucherDate : QDate::currentDate();
-    const QStringList fys = session->financialYears();
 
-    const core::CompanyProfile prof = session->profile();
+    auto* topToggleBar = new QHBoxLayout;
+    topToggleBar->setContentsMargins(16, 2, 16, 2);
+    auto* showMoreChk = new QCheckBox(tr("Show more features"));
+    auto* showAllChk  = new QCheckBox(tr("Show all features"));
+    showMoreChk->setChecked(true);
+    showAllChk->setChecked(true);
+    topToggleBar->addWidget(new QLabel(tr("Period: %1 to %2").arg(pFrom.toString("d-MMM-yy"), pTo.toString("d-MMM-yy"))));
+    topToggleBar->addStretch(1);
+    topToggleBar->addWidget(showMoreChk);
+    topToggleBar->addSpacing(14);
+    topToggleBar->addWidget(showAllChk);
+    v->addLayout(topToggleBar);
+
+    auto mkYesNo = [](bool val) {
+        auto* cb = new QComboBox;
+        cb->addItems({QObject::tr("Yes"), QObject::tr("No")});
+        cb->setCurrentIndex(val ? 0 : 1);
+        cb->setFixedWidth(78);
+        return cb;
+    };
+    auto isYes = [](QComboBox* cb) { return cb->currentIndex() == 0; };
+
+    auto* cols = new QHBoxLayout;
+    cols->setContentsMargins(14, 2, 14, 2);
+    cols->setSpacing(12);
+
+    // ---- Left Column: Accounting & Inventory ----
+    auto* leftCol = new QVBoxLayout;
+    auto* accBox = new QGroupBox(tr("Accounting"));
+    auto* accF = new QFormLayout(accBox);
+    auto* cAcc   = mkYesNo(prof.featAccounts);
+    auto* cBill  = mkYesNo(prof.featBillWise);
+    auto* cCost  = mkYesNo(prof.featCostCentres);
+    auto* cInt   = mkYesNo(prof.featInterest);
+    accF->addRow(tr("Maintain Accounts"),               cAcc);
+    accF->addRow(tr("Enable Bill-wise entry"),          cBill);
+    accF->addRow(tr("Enable Cost Centres"),             cCost);
+    accF->addRow(tr("Enable Interest Calculations"),    cInt);
+    leftCol->addWidget(accBox);
+
+    auto* invBox = new QGroupBox(tr("Inventory"));
+    auto* invF = new QFormLayout(invBox);
+    auto* cInv   = mkYesNo(prof.featInventory);
+    auto* cAccIn = mkYesNo(prof.featIntegrateAccInv);
+    auto* cGod   = mkYesNo(prof.featGodowns);
+    auto* cBat   = mkYesNo(prof.featBatches);
+    auto* cOrd   = mkYesNo(prof.featOrders);
+    auto* cDisc  = mkYesNo(prof.featDiscountCol);
+    invF->addRow(tr("Maintain Inventory"),                        cInv);
+    invF->addRow(tr("Integrate Accounts with Inventory"),         cAccIn);
+    invF->addRow(tr("Enable Multi-Godowns"),                      cGod);
+    invF->addRow(tr("Enable Batches & Expiry Dates"),             cBat);
+    invF->addRow(tr("Enable Order Processing (Sales/Purchase)"),  cOrd);
+    invF->addRow(tr("Use Discount column in invoices"),           cDisc);
+    leftCol->addWidget(invBox);
+    leftCol->addStretch(1);
+    cols->addLayout(leftCol, 1);
+
+    // ---- Right Column: Taxation & Payroll ----
+    auto* rightCol = new QVBoxLayout;
+    auto* taxBox = new QGroupBox(tr("Taxation"));
+    auto* taxF = new QFormLayout(taxBox);
+    auto* cGst     = mkYesNo(prof.featGst);
+    auto* regCombo = new QComboBox;
+    regCombo->addItems({tr("Regular"), tr("Composition")});
+    if (prof.gstRegType.compare("Composition", Qt::CaseInsensitive) == 0) regCombo->setCurrentIndex(1);
     auto* gstinEdit = new QLineEdit(prof.gstin);
-    gstinEdit->setPlaceholderText(tr("15-character Company GSTIN (e.g. 19AABCU9603R1ZM)"));
+    gstinEdit->setPlaceholderText(tr("15-char Company GSTIN"));
     auto* stateEdit = new QLineEdit(prof.stateName);
-    stateEdit->setPlaceholderText(tr("e.g. West Bengal"));
+    stateEdit->setPlaceholderText(tr("State name"));
     auto* addrEdit = new QLineEdit(prof.address);
-    addrEdit->setPlaceholderText(tr("Registered office address (shown on Tax Invoice & e-Invoice)"));
+    addrEdit->setPlaceholderText(tr("Registered office address"));
+    auto* cEinv = mkYesNo(prof.featEinvoice);
+    auto* cEwb  = mkYesNo(prof.featEwb);
+    auto* cTds  = mkYesNo(prof.featTds);
 
     QObject::connect(gstinEdit, &QLineEdit::textChanged, this, [stateEdit](const QString& txt) {
         const QString sc = core::gstStateCodeFromGstin(txt);
@@ -60,47 +119,80 @@ FeaturesDialog::FeaturesDialog(storage::CompanySession* session, QWidget* parent
         if (!sn.isEmpty() && stateEdit->text().trimmed().isEmpty()) stateEdit->setText(sn);
     });
 
-    form->addRow(tr("Company Name:"),      new QLabel(session->manifest().companyName));
-    form->addRow(tr("Company GSTIN:"),     gstinEdit);
-    form->addRow(tr("State:"),             stateEdit);
-    form->addRow(tr("Address:"),           addrEdit);
-    form->addRow(tr("Data Folder:"),       new QLabel(session->dir()));
-    form->addRow(tr("Reporting Period:"),  new QLabel(QString("%1  to  %2")
-        .arg(pFrom.toString("d-MMM-yyyy"), pTo.toString("d-MMM-yyyy"))));
-    form->addRow(tr("Current Date:"),      new QLabel(curDate.toString("dddd, d-MMM-yyyy")));
-    form->addRow(tr("Financial Years:"),   new QLabel(fys.isEmpty() ? tr("None yet") : fys.join(", ")));
-    const int stockCount = session->stockItems().list().size();
-    const int unitCount = session->units().list().size();
-    const int godownCount = session->godowns().list().size();
-    const int ccCount = session->costCentres().list().size();
-    const int empCount = session->employees().list().size();
-    form->addRow(tr("Encryption:"),        new QLabel(tr("AES-256 (SQLCipher) + SHA-256 Manifest")));
-    form->addRow(tr("Inventory:"),         new QLabel(tr("Enabled (%1 items, %2 units, %3 godowns, Batch/Expiry)").arg(stockCount).arg(unitCount).arg(godownCount)));
-    form->addRow(tr("GST & e-Invoice:"),   new QLabel(tr("Enabled (%1 duty ledgers, GSTR-1/2B/3B/9, e-Invoice QR & EWB)").arg(gstLedgers)));
-    form->addRow(tr("Cost & Payroll:"),    new QLabel(tr("Enabled (%1 cost centres, %2 employees, Cheque Print)").arg(ccCount).arg(empCount)));
-    form->addRow(tr("Bill-wise & BRS:"),   new QLabel(tr("Enabled (Outstandings + Bank Reconciliation)")));
-    form->addRow(tr("TDS Accounting:"),    new QLabel(tdsLedgers > 0
-        ? tr("Enabled (%1 TDS ledger(s))").arg(tdsLedgers)
-        : tr("Ready (create a TDS ledger under Duties & Taxes)")));
-    v->addLayout(form);
+    taxF->addRow(tr("Enable Goods and Services Tax (GST)"), cGst);
+    taxF->addRow(tr("Registration Type"),                  regCombo);
+    taxF->addRow(tr("GSTIN / UIN"),                        gstinEdit);
+    taxF->addRow(tr("State"),                              stateEdit);
+    taxF->addRow(tr("Address"),                            addrEdit);
+    taxF->addRow(tr("e-Invoice applicable"),               cEinv);
+    taxF->addRow(tr("e-Way Bill applicable"),              cEwb);
+    taxF->addRow(tr("Enable Tax Deducted at Source (TDS)"),cTds);
+    rightCol->addWidget(taxBox);
+
+    auto* payBox = new QGroupBox(tr("Payroll & Status"));
+    auto* payF = new QFormLayout(payBox);
+    auto* cPay = mkYesNo(prof.featPayroll);
+    payF->addRow(tr("Maintain Payroll"), cPay);
+    payF->addRow(tr("Data Path"),        new QLabel(session->dir()));
+    payF->addRow(tr("Encryption"),       new QLabel(tr("AES-256 (SQLCipher)")));
+    rightCol->addWidget(payBox);
+    rightCol->addStretch(1);
+    cols->addLayout(rightCol, 1);
+    v->addLayout(cols, 1);
+
+    auto syncMoreVisibility = [=]() {
+        const bool more = showMoreChk->isChecked() || showAllChk->isChecked();
+        const bool all  = showAllChk->isChecked();
+        accF->setRowVisible(cCost, more);
+        accF->setRowVisible(cInt, all);
+        invF->setRowVisible(cGod, more);
+        invF->setRowVisible(cBat, all);
+        invF->setRowVisible(cOrd, more);
+        invF->setRowVisible(cDisc, all);
+        taxF->setRowVisible(cEinv, more);
+        taxF->setRowVisible(cEwb, more);
+        taxF->setRowVisible(cTds, more);
+        payBox->setVisible(all);
+    };
+    connect(showMoreChk, &QCheckBox::toggled, this, syncMoreVisibility);
+    connect(showAllChk,  &QCheckBox::toggled, this, syncMoreVisibility);
 
     auto* btns = new QDialogButtonBox;
-    auto* saveBtn = btns->addButton(tr("Save GST Profile"), QDialogButtonBox::AcceptRole);
+    auto* saveBtn = btns->addButton(tr("Accept (Save F11)"), QDialogButtonBox::AcceptRole);
     auto* dateBtn = btns->addButton(tr("Change Date (F2)"), QDialogButtonBox::ActionRole);
     auto* perBtn  = btns->addButton(tr("Change Period (Alt+F2)"), QDialogButtonBox::ActionRole);
     auto* bakBtn  = btns->addButton(tr("Backup Company"), QDialogButtonBox::ActionRole);
     btns->addButton(QDialogButtonBox::Close);
-    btns->setContentsMargins(18, 0, 18, 0);
+    btns->setContentsMargins(16, 0, 16, 0);
     v->addWidget(btns);
 
-    connect(saveBtn, &QPushButton::clicked, this, [this, session, gstinEdit, stateEdit, addrEdit] {
+    connect(saveBtn, &QPushButton::clicked, this, [=] {
         const QString g = gstinEdit->text().trimmed().toUpper();
         if (!g.isEmpty() && !core::isValidGstin(g)) {
             QMessageBox::warning(this, tr("Company GSTIN"), tr("Enter a valid 15-character GSTIN."));
             gstinEdit->setFocus();
             return;
         }
-        core::CompanyProfile np{g, stateEdit->text().trimmed(), addrEdit->text().trimmed()};
+        core::CompanyProfile np = session->profile(); // preserve GSP & F12 settings!
+        np.gstin = g;
+        np.stateName = stateEdit->text().trimmed();
+        np.address = addrEdit->text().trimmed();
+        np.featAccounts = isYes(cAcc);
+        np.featBillWise = isYes(cBill);
+        np.featCostCentres = isYes(cCost);
+        np.featInterest = isYes(cInt);
+        np.featInventory = isYes(cInv);
+        np.featIntegrateAccInv = isYes(cAccIn);
+        np.featGodowns = isYes(cGod);
+        np.featBatches = isYes(cBat);
+        np.featOrders = isYes(cOrd);
+        np.featDiscountCol = isYes(cDisc);
+        np.featGst = isYes(cGst);
+        np.gstRegType = (regCombo->currentIndex() == 1) ? QStringLiteral("Composition") : QStringLiteral("Regular");
+        np.featEinvoice = isYes(cEinv);
+        np.featEwb = isYes(cEwb);
+        np.featTds = isYes(cTds);
+        np.featPayroll = isYes(cPay);
         QString err;
         if (!session->saveProfile(np, &err)) { QMessageBox::warning(this, tr("Save Features"), err); return; }
         accept();

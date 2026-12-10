@@ -17,6 +17,8 @@ public:
     void onShown() override;                    // reloads, so edits made one level down show up immediately
     bool canExport() const override { return true; }
     void triggerExport() override { exportReport(); }
+    bool canPrint() const override { return true; }
+    void triggerPrint() override { exportReport(); }
 
 protected:
     virtual void reload() = 0;
@@ -35,5 +37,7 @@ protected:
 private:
     void choosePeriod();
     void exportReport();
+    void openConfigure();
+    void applyReportConfig();
     QLabel* m_subtitle;
 };

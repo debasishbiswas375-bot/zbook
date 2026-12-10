@@ -27,6 +27,38 @@ struct CompanyProfile {
     QString gspClientSecret;
     QString gspUsername;
     QString gspPassword;
+    // F11: Company Features
+    bool featAccounts = true;
+    bool featBillWise = true;
+    bool featCostCentres = true;
+    bool featInterest = true;
+    bool featInventory = true;
+    bool featIntegrateAccInv = true;
+    bool featGodowns = true;
+    bool featBatches = true;
+    bool featOrders = true;
+    bool featDiscountCol = true;
+    bool featGst = true;
+    QString gstRegType = QStringLiteral("Regular");
+    bool featEinvoice = true;
+    bool featEwb = true;
+    bool featTds = true;
+    bool featPayroll = true;
+    // F12: Voucher & Report Configurations
+    bool cfgShowBalances = true;
+    bool cfgShowDiscount = true;
+    bool cfgShowRef = true;
+    bool cfgShowSupply = true;
+    bool cfgShowNarration = true;
+    bool cfgSkipDate = false;
+    bool cfgShowSideList = true;
+    bool cfgWarnNegCash = true;
+    bool cfgAutoGst = true;
+    bool repShowOpening = true;
+    bool repShowTxns = true;
+    bool repShowClosing = true;
+    bool repShowZero = false;
+    int  repScale = 0; // 0 = Actuals, 1 = Thousands, 2 = Lakhs
 };
 
 struct Ledger {

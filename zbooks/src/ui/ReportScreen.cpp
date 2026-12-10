@@ -1,4 +1,5 @@
 #include "ui/ReportScreen.h"
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -43,13 +44,15 @@ ReportScreen::ReportScreen(storage::CompanySession* session, QWidget* parent) : 
 QList<ButtonSpec> ReportScreen::buttons() {
     QList<ButtonSpec> b = extraButtons();
     b.push_back(ButtonSpec{"F2", tr("Period"), QKeySequence("F2"), [this] { choosePeriod(); }});
-    b.push_back(ButtonSpec{"Alt+E", tr("Export"), QKeySequence("Alt+E"), [this] { exportReport(); }});
+    b.push_back(ButtonSpec{"Alt+E", tr("Export"), QKeySequence(), [this] { exportReport(); }});
     b.push_back(ButtonSpec{"Esc", tr("Quit"), QKeySequence(), [this] { emit closeRequested(); }});
+    b.push_back(ButtonSpec{"F12", tr("Configure"), QKeySequence("F12"), [this] { openConfigure(); }, true, true, false, true});
     return b;
 }
 
 void ReportScreen::onShown() {
     reload();
+    applyReportConfig();
     m_table->setFocus();
     if (m_table->rowCount() > 0 && !m_table->currentItem()) m_table->setCurrentCell(0, 0);
 }
@@ -180,4 +183,76 @@ void ReportScreen::exportReport() {
         doc.print(&pdf);
     }
     QMessageBox::information(this, tr("Export"), tr("Saved: %1").arg(path));
+}
+
+void ReportScreen::openConfigure() {
+    core::CompanyProfile prof = m_session->profile();
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Configuration (F12)"));
+    dlg.setMinimumWidth(420);
+    auto* form = new QFormLayout(&dlg);
+    auto mkYN = [](bool v) {
+        auto* cb = new QComboBox;
+        cb->addItems({QObject::tr("Yes"), QObject::tr("No")});
+        cb->setCurrentIndex(v ? 0 : 1);
+        return cb;
+    };
+    auto* cOpen  = mkYN(prof.repShowOpening);
+    auto* cTxns  = mkYN(prof.repShowTxns);
+    auto* cClose = mkYN(prof.repShowClosing);
+    auto* cZero  = mkYN(prof.repShowZero);
+    auto* scale  = new QComboBox;
+    scale->addItems({tr("Default (Actuals)"), tr("Thousands"), tr("Lakhs")});
+    scale->setCurrentIndex(qBound(0, prof.repScale, 2));
+
+    form->addRow(tr("Show Opening Balances"),            cOpen);
+    form->addRow(tr("Show Transactions (Debit / Credit)"), cTxns);
+    form->addRow(tr("Show Closing Balances"),            cClose);
+    form->addRow(tr("Include Zero Balance Rows"),        cZero);
+    form->addRow(tr("Scale Factor for Values"),          scale);
+
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(box);
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    prof.repShowOpening = (cOpen->currentIndex() == 0);
+    prof.repShowTxns    = (cTxns->currentIndex() == 0);
+    prof.repShowClosing = (cClose->currentIndex() == 0);
+    prof.repShowZero    = (cZero->currentIndex() == 0);
+    prof.repScale       = scale->currentIndex();
+    QString err;
+    m_session->saveProfile(prof, &err);
+    reload();
+    applyReportConfig();
+}
+
+void ReportScreen::applyReportConfig() {
+    const core::CompanyProfile prof = m_session->profile();
+    for (int c = 0; c < m_table->columnCount(); ++c) {
+        auto* hi = m_table->horizontalHeaderItem(c);
+        if (!hi) continue;
+        const QString h = hi->text().toLower();
+        bool hideCol = false;
+        if (!prof.repShowOpening && h.contains("opening")) hideCol = true;
+        if (!prof.repShowTxns    && (h == "debit" || h == "credit" || h.contains("inwards") || h.contains("outwards"))) hideCol = true;
+        if (!prof.repShowClosing && h.contains("closing")) hideCol = true;
+        m_table->setColumnHidden(c, hideCol);
+    }
+    if (!prof.repShowZero && m_table->rowCount() > 1) {
+        for (int r = 0; r < m_table->rowCount(); ++r) {
+            bool anyNum = false;
+            for (int c = 1; c < m_table->columnCount(); ++c) {
+                if (m_table->isColumnHidden(c)) continue;
+                auto* it = m_table->item(r, c);
+                if (it && !it->text().trimmed().isEmpty() && it->text().trimmed() != "0.00") { anyNum = true; break; }
+            }
+            auto* first = m_table->item(r, 0);
+            const bool keep = anyNum || (first && first->font().bold());
+            m_table->setRowHidden(r, !keep);
+        }
+    } else {
+        for (int r = 0; r < m_table->rowCount(); ++r) m_table->setRowHidden(r, false);
+    }
 }

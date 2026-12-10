@@ -245,7 +245,7 @@ QList<ButtonSpec> PaySheetScreen::buttons() {
     return {
         ButtonSpec{"Ctrl+A", tr("Save Pay Sheet"), QKeySequence("Ctrl+A"), [this] { saveAll(); }},
         ButtonSpec{"F5",     tr("Post Payment"),   QKeySequence("F5"),     [this] { postPaymentVoucher(); }},
-        ButtonSpec{"Alt+P",  tr("Print Payslip"),  QKeySequence("Alt+P"),  [this] { printSelectedPayslip(); }},
+        ButtonSpec{"Alt+P",  tr("Print Payslip"),  QKeySequence(),         [this] { printSelectedPayslip(); }},
         ButtonSpec{"Alt+C",  tr("Add Employee"),   QKeySequence("Alt+C"),  [this] { emit openScreen(new EmployeeScreen(m_session)); }},
         ButtonSpec{"Esc",    tr("Quit"),           QKeySequence(),         [this] { emit closeRequested(); }},
     };

@@ -4,6 +4,7 @@ project(ZBooks VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 
@@ -34,6 +35,10 @@ set_target_properties(zbooks_lib PROPERTIES LINKER_LANGUAGE CXX)
 
 # ---- app ----
 file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS src/ui/*.cpp src/ui/*.h src/main.cpp)
+list(APPEND APP_SOURCES zbooks.qrc)
+if(WIN32)
+  list(APPEND APP_SOURCES resources/zbooks.rc)
+endif()
 add_executable(zbooks WIN32 ${APP_SOURCES})
 target_link_libraries(zbooks PRIVATE zbooks_lib Qt6::Widgets Qt6::Network)
 if(MSVC)

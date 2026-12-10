@@ -127,6 +127,12 @@ QTableWidget::item:selected { background: #ffc425; color: #102a43; font-weight: 
 #formBox QLabel { font-size: 13px; }
 #voucherFormBox { background: #f3f7e8; border: none; }
 #voucherFormBox QLabel { font-size: 12px; color: #162b40; }
+#voucherFormBox QLineEdit, #voucherFormBox QComboBox {
+    background: #f3f7e8; border: none; border-bottom: 1px solid #dbe4c7; padding: 2px 4px;
+}
+#voucherFormBox QLineEdit:focus, #voucherFormBox QComboBox:focus {
+    background: #ffe082; border: 1px solid #c78d00;
+}
 #voucherRibbon { background: #f3f7e8; border-bottom: 1px solid #d5e0c3; }
 #voucherRule { background: #b9c8a3; max-height: 1px; min-height: 1px; }
 #voucherSidePanel { background: #e8f2fc; border-left: 1px solid #9db8d4; }
