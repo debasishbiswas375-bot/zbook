@@ -7,9 +7,12 @@
 
 namespace storage { class CompanySession; }
 class QComboBox;
+class QFrame;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
+class QListWidget;
+class QPushButton;
 class QStringListModel;
 
 // TallyPrime-style Voucher entry & alteration for Contra, Payment, Receipt, Journal,
@@ -90,6 +93,7 @@ private:
 
     void loadMasters();
     void refreshLiveBalances();
+    void refreshSidePanel(QWidget* focusW);
     void setType(const QString& type);
     void setInvoiceMode(InvoiceMode mode);
     void clearForm();
@@ -158,11 +162,19 @@ private:
     QLineEdit* m_itemParty = nullptr;
     QLabel* m_partyBalLabel = nullptr;
     QStringListModel* m_itemPartyModel = nullptr;
+    QLabel* m_itemAcctLabel = nullptr;
     QLineEdit* m_itemAccount = nullptr;
     QLabel* m_acctBalLabel = nullptr;
     QStringListModel* m_itemAccountModel = nullptr;
     QWidget* m_itemGridHost = nullptr;
     QGridLayout* m_itemGrid = nullptr;
+
+    QFrame* m_sidePanel = nullptr;
+    QLabel* m_sideTitle = nullptr;
+    QListWidget* m_sideList = nullptr;
+    QPointer<QLineEdit> m_sideTargetEdit;
+    bool m_sideIsStock = false;
+    QPushButton* m_botDelBtn = nullptr;
     QLabel* m_discHead = nullptr;
 
     QWidget* m_gridHost = nullptr;

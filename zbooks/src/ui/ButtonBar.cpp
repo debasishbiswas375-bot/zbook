@@ -35,7 +35,7 @@ void ButtonBar::setButtons(const QList<ButtonSpec>& specs) {
     bool hasBottom = false;
 
     for (const ButtonSpec& spec : specs) {
-        if (!spec.visible || !spec.enabled) continue; // Tally rule: hide unusable options
+        if (!spec.visible) continue;
 
         QVBoxLayout* target = spec.pinBottom ? m_bottomLayout : m_topLayout;
         const bool hadPrevious = spec.pinBottom ? hasBottom : hasTop;
@@ -50,20 +50,21 @@ void ButtonBar::setButtons(const QList<ButtonSpec>& specs) {
 
         auto* btn = new QPushButton(this);
         btn->setFocusPolicy(Qt::NoFocus);
+        btn->setEnabled(spec.enabled); // greyed out when not applicable, instead of disappearing
         auto* row = new QHBoxLayout(btn);
         row->setContentsMargins(8, 3, 6, 3);
         row->setSpacing(4);
 
         auto* keyLbl = new QLabel(spec.keyLabel + QStringLiteral(":"), btn);
-        keyLbl->setObjectName("sideBtnKey");
+        keyLbl->setObjectName(spec.enabled ? "sideBtnKey" : "sideBtnKeyDisabled");
         keyLbl->setAttribute(Qt::WA_TransparentForMouseEvents);
 
         auto* txtLbl = new QLabel(spec.text, btn);
-        txtLbl->setObjectName("sideBtnText");
+        txtLbl->setObjectName(spec.enabled ? "sideBtnText" : "sideBtnTextDisabled");
         txtLbl->setAttribute(Qt::WA_TransparentForMouseEvents);
 
         auto* chev = new QLabel(QString::fromUtf8("\u2039"), btn); // subtle TallyPrime '<' chevron
-        chev->setObjectName("sideBtnChevron");
+        chev->setObjectName(spec.enabled ? "sideBtnChevron" : "sideBtnChevronDisabled");
         chev->setAttribute(Qt::WA_TransparentForMouseEvents);
 
         row->addWidget(keyLbl);
@@ -75,7 +76,7 @@ void ButtonBar::setButtons(const QList<ButtonSpec>& specs) {
         target->addWidget(btn);
         m_widgets.push_back(btn);
 
-        if (!spec.shortcut.isEmpty()) {
+        if (spec.enabled && !spec.shortcut.isEmpty()) {
             auto* sc = new QShortcut(spec.shortcut, this);
             sc->setContext(Qt::WindowShortcut);
             connect(sc, &QShortcut::activated, this, [fn = spec.action] { if (fn) fn(); });

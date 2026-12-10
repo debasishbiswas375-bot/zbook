@@ -3,6 +3,7 @@
 #include <QCursor>
 #include <QDate>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -19,6 +20,7 @@
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QStringList>
+#include <QUrl>
 #include <QVBoxLayout>
 #include "core/FinancialYear.h"
 #include "storage/CompanyFolder.h"
@@ -86,6 +88,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* goToBtn    = makeTopBtn(tr("G: Go To"), "goToBtn");
     auto* importBtn  = makeTopBtn(tr("O: Import"));
     m_exportBtn      = makeTopBtn(tr("E: Export"));
+    m_shareBtn       = makeTopBtn(tr("M: Share"));
     m_printBtn       = makeTopBtn(tr("P: Print"));
     m_helpBtn        = makeTopBtn(tr("F1: Help"));
 
@@ -97,6 +100,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     th->addStretch(1);
     th->addWidget(importBtn);
     th->addWidget(m_exportBtn);
+    th->addWidget(m_shareBtn);
     th->addWidget(m_printBtn);
     th->addWidget(m_helpBtn);
     th->addSpacing(8);
@@ -107,11 +111,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     col->addWidget(top);
 
     connect(m_companyMenuBtn, &QPushButton::clicked, this, &MainWindow::openCompanyMenu);
-    connect(m_dataBtn,   &QPushButton::clicked, this, &MainWindow::backupCompany);
+    connect(m_dataBtn,   &QPushButton::clicked, this, &MainWindow::openDataMenu);
     connect(m_syncBtn,   &QPushButton::clicked, this, &MainWindow::openExchangeMenu);
     connect(goToBtn,   &QPushButton::clicked, this, &MainWindow::openGoTo);
     connect(importBtn, &QPushButton::clicked, this, [this] { openTallyConnect(); });
     connect(m_exportBtn, &QPushButton::clicked, this, &MainWindow::triggerTopExport);
+    connect(m_shareBtn,  &QPushButton::clicked, this, &MainWindow::openShareMenu);
     connect(m_printBtn,  &QPushButton::clicked, this, &MainWindow::triggerTopPrint);
     connect(m_helpBtn,   &QPushButton::clicked, this, &MainWindow::openHelp);
 
@@ -166,8 +171,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     bindKey("Alt+G",  &MainWindow::openGoTo);
     bindKey("F3",     &MainWindow::openCompanyMenu);
     bindKey("Alt+K",  &MainWindow::openCompanyMenu);
-    bindKey("Alt+Y",  &MainWindow::backupCompany);
+    bindKey("Alt+Y",  &MainWindow::openDataMenu);
     bindKey("Alt+Z",  &MainWindow::openExchangeMenu);
+    bindKey("Alt+M",  &MainWindow::openShareMenu);
     bindKey("Alt+O",  [this] { openTallyConnect(); });
     bindKey("Alt+F2", &MainWindow::changePeriod);
     bindKey("F11",    &MainWindow::openFeatures);
@@ -217,10 +223,16 @@ void MainWindow::refreshChrome() {
     m_subHeaderTitle->setText(s->title());
     m_subHeaderClose->setVisible(m_screens.size() > 1);
     const bool hasCo = (m_session != nullptr);
-    m_dataBtn->setVisible(hasCo);
-    m_syncBtn->setVisible(hasCo);
-    m_exportBtn->setVisible(s->canExport());
-    m_printBtn->setVisible(s->canPrint());
+    m_dataBtn->setVisible(true);
+    m_syncBtn->setVisible(true);
+    m_exportBtn->setVisible(true);
+    m_shareBtn->setVisible(true);
+    m_printBtn->setVisible(true);
+    m_dataBtn->setEnabled(hasCo);
+    m_syncBtn->setEnabled(hasCo);
+    m_exportBtn->setEnabled(s->canExport());
+    m_shareBtn->setEnabled(hasCo);
+    m_printBtn->setEnabled(s->canPrint());
 
     QStringList crumbs;
     for (Screen* scr : m_screens) crumbs << scr->title();
@@ -282,13 +294,32 @@ void MainWindow::handleAction(const QString& id) {
     if (id == "master.chart")  { if (requireCompany()) push(new ChartOfAccountsScreen(m_session.get())); return; }
     if (id == "rep.ledger")    { if (requireCompany()) push(new LedgerListScreen(m_session.get(), LedgerListScreen::Mode::ViewAccount)); return; }
     if (id == "rep.stockitem") { if (requireCompany()) push(new StockMasterListScreen(m_session.get(), StockMasterListScreen::Kind::StockItemVouchers)); return; }
-    if (id == "rep.more") {
+    if (id == "rep.more" || id == "menu.acctbooks" || id == "menu.stmt" || id == "menu.invbooks" ||
+        id == "menu.statutory" || id == "menu.gst" || id == "menu.tds" || id == "menu.banking" ||
+        id == "menu.payroll") {
         if (!requireCompany()) return;
-        auto* more = new DisplayMoreReportsScreen(m_session.get());
+        auto kind = DisplayMoreReportsScreen::MenuKind::DisplayMore;
+        if (id == "menu.acctbooks")      kind = DisplayMoreReportsScreen::MenuKind::AccountBooks;
+        else if (id == "menu.stmt")      kind = DisplayMoreReportsScreen::MenuKind::StatementsOfAccounts;
+        else if (id == "menu.invbooks")  kind = DisplayMoreReportsScreen::MenuKind::InventoryBooks;
+        else if (id == "menu.statutory") kind = DisplayMoreReportsScreen::MenuKind::StatutoryReports;
+        else if (id == "menu.gst")       kind = DisplayMoreReportsScreen::MenuKind::GstReports;
+        else if (id == "menu.tds")       kind = DisplayMoreReportsScreen::MenuKind::TdsReports;
+        else if (id == "menu.banking")   kind = DisplayMoreReportsScreen::MenuKind::Banking;
+        else if (id == "menu.payroll")   kind = DisplayMoreReportsScreen::MenuKind::PayrollReports;
+        auto* more = new DisplayMoreReportsScreen(m_session.get(), kind);
         connect(more, &DisplayMoreReportsScreen::activated, this, &MainWindow::handleAction);
         push(more);
         return;
     }
+    if (id == "reg.sales")      { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "Sales")); return; }
+    if (id == "reg.purchase")   { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "Purchase")); return; }
+    if (id == "reg.journal")    { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "Journal")); return; }
+    if (id == "reg.payment")    { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "Payment")); return; }
+    if (id == "reg.receipt")    { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "Receipt")); return; }
+    if (id == "reg.contra")     { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "Contra")); return; }
+    if (id == "reg.creditnote") { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "CreditNote")); return; }
+    if (id == "reg.debitnote")  { if (requireCompany()) push(new VoucherRegisterScreen(m_session.get(), "DebitNote")); return; }
     if (id == "rep.stock")     { if (requireCompany()) push(new StockSummaryScreen(m_session.get())); return; }
     if (id == "rep.godowns")   { if (requireCompany()) push(new GodownSummaryScreen(m_session.get())); return; }
     if (id == "rep.batches")   { if (requireCompany()) push(new BatchSummaryScreen(m_session.get())); return; }
@@ -479,6 +510,34 @@ void MainWindow::openExchangeMenu() {
     menu.addSeparator();
     menu.addAction(tr("TallyPrime Live Sync (Port 9000)..."), this, [this] { openTallyConnect(); });
     menu.exec(QCursor::pos());
+}
+
+void MainWindow::openDataMenu() {
+    QMenu menu(this);
+    menu.addAction(tr("Backup Company..."), this, &MainWindow::backupCompany);
+    menu.addAction(tr("Restore / Select Company...   (F3)"), this, &MainWindow::selectCompany);
+    menu.addAction(tr("Split / Verify Company Path..."), this, [this] {
+        if (!m_session) return;
+        QMessageBox::information(this, tr("Company Data Path"),
+                                 tr("Company folder:\n%1\n\nAll files are AES-256 encrypted SQLCipher databases.").arg(m_session->dir()));
+    });
+    if (m_dataBtn) menu.exec(m_dataBtn->mapToGlobal(QPoint(0, m_dataBtn->height())));
+    else           menu.exec(QCursor::pos());
+}
+
+void MainWindow::openShareMenu() {
+    QMenu menu(this);
+    QAction* expAct = menu.addAction(tr("Export Current Screen (PDF / CSV)...   (Alt+E)"), this, &MainWindow::triggerTopExport);
+    QAction* prtAct = menu.addAction(tr("Print Tax Invoice / Cheque PDF...      (Alt+P)"), this, &MainWindow::triggerTopPrint);
+    expAct->setEnabled(!m_screens.isEmpty() && m_screens.last()->canExport());
+    prtAct->setEnabled(!m_screens.isEmpty() && m_screens.last()->canPrint());
+    menu.addSeparator();
+    menu.addAction(tr("Open Encrypted Data Folder"), this, [this] {
+        if (m_session) QDesktopServices::openUrl(QUrl::fromLocalFile(m_session->dir()));
+    });
+    menu.addAction(tr("Backup Encrypted Copy..."), this, &MainWindow::backupCompany);
+    if (m_shareBtn) menu.exec(m_shareBtn->mapToGlobal(QPoint(0, m_shareBtn->height())));
+    else            menu.exec(QCursor::pos());
 }
 
 void MainWindow::openTallyConnect(const QString& initialDir, const QString& initialCompany) {

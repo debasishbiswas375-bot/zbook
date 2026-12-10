@@ -25,6 +25,7 @@ QLabel { color: #162b40; }
 }
 #topMenuBtn:hover { background: #33567d; border-color: #5b86b5; color: #ffffff; }
 #topMenuBtn:pressed { background: #192d44; }
+#topMenuBtn:disabled { color: #7e97b2; background: transparent; border-color: transparent; }
 
 #goToBtn {
     background: #f2f7fc; color: #152b42;
@@ -64,9 +65,11 @@ QLabel { color: #162b40; }
 }
 #buttonBar QPushButton:hover { background: #fff3c4; border-color: #d6a622; }
 #buttonBar QPushButton:pressed { background: #ffc425; }
+#buttonBar QPushButton:disabled { background: #eef4fa; border-color: #c5d6e6; }
 #sideBtnKey { color: #2b67a4; font-weight: 700; font-size: 11px; }
 #sideBtnText { color: #15293d; font-weight: 500; font-size: 11px; }
 #sideBtnChevron { color: #6e8dad; font-weight: 700; font-size: 12px; }
+#sideBtnKeyDisabled, #sideBtnTextDisabled, #sideBtnChevronDisabled { color: #9db0c4; font-size: 11px; }
 
 /* ---- TallyPrime Two-Pane Gateway & Menus ---- */
 #gatewayInfoPane {
@@ -122,8 +125,21 @@ QTableWidget::item:selected { background: #ffc425; color: #102a43; font-weight: 
 }
 #formBox { background: #ffffff; border: 1px solid #8eb4d6; }
 #formBox QLabel { font-size: 13px; }
-#voucherFormBox { background: #f3f7e8; border: 1px solid #9ab4cc; }
-#voucherFormBox QLabel { font-size: 13px; }
+#voucherFormBox { background: #f3f7e8; border: none; }
+#voucherFormBox QLabel { font-size: 12px; color: #162b40; }
+#voucherRibbon { background: #f3f7e8; border-bottom: 1px solid #d5e0c3; }
+#voucherRule { background: #b9c8a3; max-height: 1px; min-height: 1px; }
+#voucherSidePanel { background: #e8f2fc; border-left: 1px solid #9db8d4; }
+#voucherSidePanel QListWidget { background: #e8f2fc; font-size: 12px; }
+#voucherSidePanel QListWidget::item { padding: 3px 12px; }
+#voucherSidePanel QListWidget::item:selected { background: #ffc425; color: #102a43; font-weight: 700; }
+#voucherBottomBar { background: #dbe8f6; border-top: 1px solid #b4c8dc; }
+#voucherBotBtn {
+    background: #ffffff; color: #15293d;
+    border: 1px solid #a6bed6; padding: 3px 12px; font-size: 11px; font-weight: 600;
+}
+#voucherBotBtn:hover { background: #fff3c4; border-color: #d6a622; }
+#voucherBotBtn:disabled { background: #eef4fa; color: #9db0c4; border-color: #c5d6e6; }
 #voucherBadge {
     background: #2b67a4; color: #ffffff;
     padding: 3px 16px; font-weight: 700; font-size: 13px;

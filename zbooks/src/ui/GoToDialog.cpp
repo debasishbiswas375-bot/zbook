@@ -42,14 +42,6 @@ GoToDialog::GoToDialog(storage::CompanySession* session, QWidget* parent) : QDia
 
 void GoToDialog::populate(storage::CompanySession* session) {
     m_entries = {
-        {tr("Company"),        tr("Select Company (F3)"),              "company.select"},
-        {tr("Company"),        tr("Create Company"),                   "company.create"},
-        {tr("Company"),        tr("Tally Connect / Import XML (Alt+O)"),"company.tally"},
-        {tr("Add-ons & Help"), tr("TDLs & Add-ons (Ctrl+Alt+T)"),      "company.tdl"},
-    };
-    if (!session) return; // Tally rule: hide company-dependent options when no company is open
-
-    m_entries += {
         {tr("Common Reports"), tr("Balance Sheet"),                    "rep.bs"},
         {tr("Common Reports"), tr("Profit & Loss A/c"),                "rep.pl"},
         {tr("Common Reports"), tr("Stock Summary"),                    "rep.stock"},
@@ -57,22 +49,31 @@ void GoToDialog::populate(storage::CompanySession* session) {
         {tr("Common Reports"), tr("Day Book"),                         "txn.daybook"},
         {tr("Common Reports"), tr("Ratio Analysis"),                   "rep.ratio"},
         {tr("Common Reports"), tr("Display More Reports"),             "rep.more"},
+        {tr("Account Books"),  tr("Sales Register (D A S)"),           "reg.sales"},
+        {tr("Account Books"),  tr("Purchase Register (D A P)"),        "reg.purchase"},
+        {tr("Account Books"),  tr("Journal Register (D A J)"),         "reg.journal"},
+        {tr("Account Books"),  tr("Credit Note Register"),             "reg.creditnote"},
+        {tr("Account Books"),  tr("Debit Note Register"),              "reg.debitnote"},
+        {tr("Account Books"),  tr("Ledger Vouchers (Pick Ledger)"),    "rep.ledger"},
         {tr("Outstandings & Flow"), tr("Bills Receivable"),            "rep.recv"},
         {tr("Outstandings & Flow"), tr("Bills Payable"),               "rep.payb"},
         {tr("Outstandings & Flow"), tr("Cash Flow"),                   "rep.cashflow"},
         {tr("Outstandings & Flow"), tr("Funds Flow"),                  "rep.fundsflow"},
         {tr("Outstandings & Flow"), tr("Cost Centre Summary"),         "rep.cost"},
         {tr("Outstandings & Flow"), tr("Interest Calculation"),        "rep.interest"},
+        {tr("Banking"),        tr("Banking Menu (N)"),                 "menu.banking"},
         {tr("Banking"),        tr("Bank Reconciliation (BRS)"),        "rep.brs"},
+        {tr("Banking"),        tr("Cheque Printing (Payment Register)"),"reg.payment"},
+        {tr("Statutory"),      tr("GST Reports (D O G)"),              "menu.gst"},
         {tr("Statutory"),      tr("GST Summary"),                      "rep.gst"},
-        {tr("Statutory"),      tr("GSTR-1 (Outward Supplies / JSON)"), "rep.gstr1"},
-        {tr("Statutory"),      tr("GSTR-2A / 2B Reconciliation"),      "rep.gstr2"},
-        {tr("Statutory"),      tr("GSTR-3B (Return / JSON)"),          "rep.gstr3b"},
-        {tr("Statutory"),      tr("GSTR-9 Annual Summary"),            "rep.gstr9"},
+        {tr("Statutory"),      tr("GSTR-1 (D O G 1)"),                 "rep.gstr1"},
+        {tr("Statutory"),      tr("GSTR-2A / 2B Reconciliation (D O G 2)"), "rep.gstr2"},
+        {tr("Statutory"),      tr("GSTR-3B (D O G 3)"),                "rep.gstr3b"},
+        {tr("Statutory"),      tr("GSTR-9 Annual Summary (D O G 9)"),  "rep.gstr9"},
         {tr("Statutory"),      tr("HSN / SAC Summary"),                "rep.hsn"},
         {tr("Statutory"),      tr("e-Invoice & e-Way Bill Register"),  "rep.einv"},
         {tr("Statutory"),      tr("Online GST / IRN / EWB Upload"),    "exchange.online"},
-        {tr("Statutory"),      tr("TDS Summary"),                      "rep.tds"},
+        {tr("Statutory"),      tr("TDS Summary (D O T)"),              "rep.tds"},
         {tr("Vouchers"),       tr("Contra Voucher (F4)"),              "voucher.contra"},
         {tr("Vouchers"),       tr("Payment Voucher (F5)"),             "voucher.payment"},
         {tr("Vouchers"),       tr("Receipt Voucher (F6)"),             "voucher.receipt"},
@@ -100,18 +101,21 @@ void GoToDialog::populate(storage::CompanySession* session) {
         {tr("Masters"),        tr("Create Employee (Payroll)"),        "master.create.employee"},
         {tr("Masters"),        tr("Alter Employee (Payroll)"),         "master.alter.employee"},
         {tr("Masters"),        tr("Chart of Accounts"),                "master.chart"},
-        {tr("Account Books"),  tr("Ledger Vouchers (Pick Ledger)"),    "rep.ledger"},
         {tr("Inventory Books"),tr("Stock Item Vouchers (Pick Item)"),  "rep.stockitem"},
         {tr("Inventory Books"),tr("Godown / Location Summary"),        "rep.godowns"},
         {tr("Inventory Books"),tr("Batch & Expiry Report"),            "rep.batches"},
         {tr("Inventory Books"),tr("Sales Order Book"),                 "rep.orders"},
         {tr("Inventory Books"),tr("Purchase Order Book"),              "rep.porders"},
         {tr("Payroll"),        tr("Pay Sheet & Payslip PDF"),          "rep.paysheet"},
+        {tr("Company"),        tr("Select Company (F3)"),              "company.select"},
+        {tr("Company"),        tr("Create Company"),                   "company.create"},
         {tr("Company"),        tr("Backup Company (Alt+Y)"),           "company.backup"},
+        {tr("Company"),        tr("Tally Connect / Import XML (Alt+O)"),"company.tally"},
         {tr("Company"),        tr("Company Features (F11)"),           "company.features"},
+        {tr("Add-ons & Help"), tr("TDLs & Add-ons (Ctrl+Alt+T)"),      "company.tdl"},
     };
 
-    {
+    if (session) {
         for (const core::Ledger& l : session->ledgers().list()) {
             core::Group g;
             session->groups().find(l.groupId, &g);

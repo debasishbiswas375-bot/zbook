@@ -39,6 +39,8 @@ private:
     void openHelp();
     void openTdlManager();
     void openExchangeMenu();
+    void openDataMenu();
+    void openShareMenu();
     void openTallyConnect(const QString& initialDir = QString(), const QString& initialCompany = QString());
     void triggerTopExport();
     void triggerTopPrint();
@@ -52,6 +54,7 @@ private:
     QPushButton* m_dataBtn = nullptr;
     QPushButton* m_syncBtn = nullptr;
     QPushButton* m_exportBtn = nullptr;
+    QPushButton* m_shareBtn = nullptr;
     QPushButton* m_printBtn = nullptr;
     QPushButton* m_helpBtn = nullptr;
     QLabel* m_subHeaderTitle = nullptr;

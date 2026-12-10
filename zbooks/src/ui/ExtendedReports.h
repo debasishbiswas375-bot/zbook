@@ -235,3 +235,18 @@ private:
     QString m_ledgerId;
     int m_rateBp = 1200; // default 12% p.a.
 };
+
+// Sales Register (D -> A -> S), Purchase Register (D -> A -> P), Journal Register, Payment Register, etc.
+class VoucherRegisterScreen : public ReportScreen {
+    Q_OBJECT
+public:
+    VoucherRegisterScreen(storage::CompanySession* s, const QString& vchType, QWidget* parent = nullptr);
+    QString title() const override;
+protected:
+    void reload() override;
+    void drill(const QString& target) override;
+    QList<ButtonSpec> extraButtons() override;
+private:
+    QString m_vchType;
+    QHash<QString, core::Voucher> m_vouchers;
+};

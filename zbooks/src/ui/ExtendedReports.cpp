@@ -819,3 +819,111 @@ void InterestScreen::chooseLedgerAndRate() {
     m_rateBp = bp;
     reload();
 }
+
+// ================================================================ Voucher Register (Sales / Purchase / Journal / etc.)
+VoucherRegisterScreen::VoucherRegisterScreen(storage::CompanySession* s, const QString& vchType, QWidget* parent)
+    : ReportScreen(s, parent), m_vchType(vchType) {}
+
+QString VoucherRegisterScreen::title() const {
+    if (m_vchType == "Sales")      return tr("Sales Register");
+    if (m_vchType == "Purchase")   return tr("Purchase Register");
+    if (m_vchType == "Journal")    return tr("Journal Register");
+    if (m_vchType == "Payment")    return tr("Payment Register (Cheque Print)");
+    if (m_vchType == "Receipt")    return tr("Receipt Register");
+    if (m_vchType == "Contra")     return tr("Contra Register");
+    if (m_vchType == "CreditNote") return tr("Credit Note Register");
+    if (m_vchType == "DebitNote")  return tr("Debit Note Register");
+    return tr("%1 Register").arg(m_vchType);
+}
+
+void VoucherRegisterScreen::reload() {
+    const core::Books b = loadBooks();
+    m_vouchers.clear();
+    QVector<core::Voucher> rows;
+    for (const core::Voucher& v : b.periodVouchers) {
+        if (v.type == m_vchType) {
+            m_vouchers.insert(v.id, v);
+            rows.push_back(v);
+        }
+    }
+
+    const bool isGstType = (m_vchType == "Sales" || m_vchType == "Purchase" ||
+                            m_vchType == "CreditNote" || m_vchType == "DebitNote");
+    if (isGstType) {
+        setHeaders({tr("Date"), tr("Particulars (Party)"), tr("Vch Type"), tr("Vch No."),
+                    tr("Ref / Inv No."), tr("Taxable Value"), tr("Tax (GST)"), tr("Invoice Total")}, {1});
+    } else {
+        setHeaders({tr("Date"), tr("Particulars"), tr("Vch Type"), tr("Vch No."),
+                    tr("Ref / Narration"), tr("Debit Amount"), tr("Credit Amount")}, {1});
+    }
+    m_table->setRowCount(rows.size() + 1);
+
+    core::Paise totA = 0, totB = 0, totC = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const core::Voucher& v = rows[i];
+        const QString tgt = "voucher:" + v.id;
+        QString part;
+        if (isGstType) {
+            const bool partyDr = (v.type == "Sales" || v.type == "DebitNote");
+            core::Paise taxable = 0, tax = 0, total = 0;
+            for (const core::VoucherEntry& e : v.entries) {
+                const core::Ledger l = b.ledgerById.value(e.ledgerId);
+                if (e.isDebit == partyDr) {
+                    if (part.isEmpty()) part = l.name;
+                    total += e.amount;
+                } else if (!l.taxKind.isEmpty() && l.taxKind != "TDS") {
+                    tax += e.amount;
+                } else {
+                    taxable += e.amount;
+                }
+            }
+            put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
+            put(i, 1, part, false, false, tgt);
+            put(i, 2, v.type, false, false, tgt);
+            put(i, 3, QString::number(v.number), false, true, tgt);
+            put(i, 4, v.refNo, false, false, tgt);
+            put(i, 5, core::formatRupees(taxable), false, true, tgt);
+            put(i, 6, core::formatRupees(tax), false, true, tgt);
+            put(i, 7, core::formatRupees(total), false, true, tgt);
+            totA += taxable; totB += tax; totC += total;
+        } else {
+            core::Paise dr = 0, cr = 0;
+            for (const core::VoucherEntry& e : v.entries) {
+                if (part.isEmpty()) part = b.ledgerById.value(e.ledgerId).name;
+                if (e.isDebit) dr += e.amount;
+                else           cr += e.amount;
+            }
+            put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
+            put(i, 1, part, false, false, tgt);
+            put(i, 2, v.type, false, false, tgt);
+            put(i, 3, QString::number(v.number), false, true, tgt);
+            put(i, 4, v.refNo.isEmpty() ? v.narration : v.refNo, false, false, tgt);
+            put(i, 5, core::formatRupees(dr), false, true, tgt);
+            put(i, 6, core::formatRupees(cr), false, true, tgt);
+            totA += dr; totB += cr;
+        }
+    }
+    const int t = rows.size();
+    put(t, 1, tr("Total (%1 Vouchers)").arg(rows.size()), true);
+    if (isGstType) {
+        put(t, 5, core::formatRupees(totA), true, true);
+        put(t, 6, core::formatRupees(totB), true, true);
+        put(t, 7, core::formatRupees(totC), true, true);
+    } else {
+        put(t, 5, core::formatRupees(totA), true, true);
+        put(t, 6, core::formatRupees(totB), true, true);
+    }
+}
+
+void VoucherRegisterScreen::drill(const QString& target) {
+    if (!target.startsWith("voucher:")) return;
+    const auto it = m_vouchers.constFind(target.mid(8));
+    if (it != m_vouchers.constEnd()) emit openScreen(new VoucherScreen(m_session, *it));
+}
+
+QList<ButtonSpec> VoucherRegisterScreen::extraButtons() {
+    return {
+        ButtonSpec{"Alt+C", tr("Create Voucher"), QKeySequence("Alt+C"),
+                   [this] { emit openScreen(new VoucherScreen(m_session, m_vchType)); }},
+    };
+}

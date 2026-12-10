@@ -1,19 +1,21 @@
 #pragma once
+#include <QDate>
 #include <QDialog>
 #include <QVector>
 #include "core/Models.h"
 
 namespace storage { class CompanySession; }
+class QCheckBox;
 class QComboBox;
+class QGroupBox;
 class QLineEdit;
 class QNetworkAccessManager;
 class QPushButton;
 class QTextEdit;
 
 // Online upload & portal submission dialog for GSTR-1, GSTR-3B, e-Invoice (IRN), and e-Way Bill.
-// Supports both:
-//  1. Direct REST upload via configurable GSP / IRP / GSTN API credentials (writes returned IRN/EWB onto voucher).
-//  2. Save JSON + 1-click launch of official government portal in browser (gst.gov.in / einvoice1 / ewaybillgst).
+// Shows Period / Month selection + Username & Password upfront, keeping GSP endpoint URLs tucked
+// under "Show Advanced GSP / IRP API Settings", with 1-click Govt. Portal JSON submission.
 class GstOnlineDialog : public QDialog {
     Q_OBJECT
 public:
@@ -26,6 +28,8 @@ signals:
     void voucherUpdated();
 
 private:
+    void selectedRange(QDate* fromOut, QDate* toOut) const;
+    void onPeriodPresetChanged();
     void loadVouchers();
     void saveApiConfig();
     void refreshPayloadPreview();
@@ -41,7 +45,14 @@ private:
     QVector<core::Voucher> m_invoices;
 
     QComboBox* m_targetCombo = nullptr;
+    QComboBox* m_periodPreset = nullptr;
+    QLineEdit* m_fromEdit = nullptr;
+    QLineEdit* m_toEdit = nullptr;
     QComboBox* m_voucherCombo = nullptr;
+    QLineEdit* m_apiUser = nullptr;
+    QLineEdit* m_apiPass = nullptr;
+    QCheckBox* m_showAdvChk = nullptr;
+    QGroupBox* m_advBox = nullptr;
     QLineEdit* m_authUrl = nullptr;
     QLineEdit* m_gstr1Url = nullptr;
     QLineEdit* m_gstr3bUrl = nullptr;
@@ -49,8 +60,6 @@ private:
     QLineEdit* m_ewbUrl = nullptr;
     QLineEdit* m_clientId = nullptr;
     QLineEdit* m_clientSecret = nullptr;
-    QLineEdit* m_apiUser = nullptr;
-    QLineEdit* m_apiPass = nullptr;
     QPushButton* m_uploadBtn = nullptr;
     QTextEdit* m_preview = nullptr;
     QTextEdit* m_log = nullptr;

@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QShortcut>
 #include <QVBoxLayout>
 #include "core/FinancialYear.h"
 #include "core/Models.h"
@@ -16,36 +17,27 @@
 namespace {
 const ui::MenuEntry kItems[] = {
     {nullptr, "MASTERS", 0},
-    {"master.create",      "Create                                    [C]", 'C'},
-    {"master.alter",       "Alter                                     [A]", 'A'},
-    {"master.chart",       "Chart of Accounts                         [H]", 'H'},
+    {"master.create",      "Create",                    'C'},
+    {"master.alter",       "Alter",                     'A'},
+    {"master.chart",       "CHart of Accounts",         'H'},
     {nullptr, "TRANSACTIONS", 0},
-    {"txn.vouchers",       "Vouchers                                  [V]", 'V'},
-    {"txn.daybook",        "Day Book                                  [K]", 'K'},
+    {"txn.vouchers",       "Vouchers",                  'V'},
+    {"txn.daybook",        "Day BooK",                  'K'},
     {nullptr, "UTILITIES", 0},
-    {"company.backup",     "Backup Company                            [Y]", 'Y'},
-    {"company.tally",      "Tally Connect / Import XML                [O]", 'O'},
-    {"company.tdl",        "TDLs & Add-ons                            [U]", 'U'},
+    {"menu.banking",       "BaNking",                   'N'},
+    {"company.backup",     "Backup CompanY",            'Y'},
+    {"company.tally",      "Tally Connect / XML",       'O'},
+    {"company.tdl",        "TDLs & Add-ons",            'U'},
     {nullptr, "REPORTS", 0},
-    {"rep.bs",             "Balance Sheet                             [B]", 'B'},
-    {"rep.pl",             "Profit & Loss A/c                         [P]", 'P'},
-    {"rep.stock",          "Stock Summary                             [S]", 'S'},
-    {"rep.ratio",          "Ratio Analysis                            [R]", 'R'},
-    {"rep.tb",             "Trial Balance                             [T]", 'T'},
-    {"rep.paysheet",       "Payroll Pay Sheet                         [L]", 'L'},
-    {"rep.more",           "Display More Reports                      [D]", 'D'},
+    {"rep.bs",             "Balance Sheet",             'B'},
+    {"rep.pl",             "Profit & Loss A/c",         'P'},
+    {"rep.stock",          "Stock Summary",             'S'},
+    {"rep.ratio",          "Ratio Analysis",            'R'},
+    {"rep.tb",             "Trial Balance",             'T'},
+    {"rep.paysheet",       "PayrolL Pay Sheet",         'L'},
+    {"rep.more",           "Display More Reports",      'D'},
     {nullptr, "", 0},
-    {"quit",               "Quit                                      [Q]", 'Q'},
-};
-
-const ui::MenuEntry kNoCompanyItems[] = {
-    {nullptr, "COMPANY", 0},
-    {"company.select",     "Select Company                            [S]", 'S'},
-    {"company.create",     "Create Company                            [C]", 'C'},
-    {"company.tally",      "Tally Connect / Import XML                [O]", 'O'},
-    {"company.tdl",        "TDLs & Add-ons                            [U]", 'U'},
-    {nullptr, "", 0},
-    {"quit",               "Quit                                      [Q]", 'Q'},
+    {"quit",               "Quit",                      'Q'},
 };
 
 QFrame* makeDivider() {
@@ -64,27 +56,32 @@ QLabel* makeSectionLabel(const QString& text) {
 
 GatewayScreen::GatewayScreen(QWidget* parent) : Screen(parent) {
     auto* outer = new QHBoxLayout(this);
-    outer->setContentsMargins(24, 24, 24, 24);
-    outer->setSpacing(24);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
 
     // ---- Left pane: TallyPrime Company / Period / Date status ----
     auto* infoPane = new QFrame;
     infoPane->setObjectName("gatewayInfoPane");
-    infoPane->setMinimumWidth(420);
     auto* iv = new QVBoxLayout(infoPane);
-    iv->setContentsMargins(22, 20, 22, 20);
-    iv->setSpacing(14);
+    iv->setContentsMargins(24, 24, 24, 20);
+    iv->setSpacing(12);
 
     auto* topGrid = new QGridLayout;
     topGrid->setHorizontalSpacing(24);
     topGrid->setVerticalSpacing(4);
-    topGrid->addWidget(makeSectionLabel(tr("CURRENT PERIOD")), 0, 0);
-    topGrid->addWidget(makeSectionLabel(tr("CURRENT DATE")), 0, 1);
+    topGrid->setColumnStretch(0, 1);
+    topGrid->setColumnStretch(1, 1);
+    auto* curPerLbl = makeSectionLabel(tr("CURRENT PERIOD"));
+    auto* curDtLbl  = makeSectionLabel(tr("CURRENT DATE"));
+    curDtLbl->setAlignment(Qt::AlignRight);
+    topGrid->addWidget(curPerLbl, 0, 0);
+    topGrid->addWidget(curDtLbl, 0, 1);
 
     m_periodLabel = new QLabel("-");
     m_periodLabel->setObjectName("infoValueLabel");
     m_dateLabel = new QLabel(QDate::currentDate().toString("dddd, d-MMM-yyyy"));
     m_dateLabel->setObjectName("infoValueLabel");
+    m_dateLabel->setAlignment(Qt::AlignRight);
     topGrid->addWidget(m_periodLabel, 1, 0);
     topGrid->addWidget(m_dateLabel, 1, 1);
     iv->addLayout(topGrid);
@@ -95,14 +92,18 @@ GatewayScreen::GatewayScreen(QWidget* parent) : Screen(parent) {
     compGrid->setHorizontalSpacing(24);
     compGrid->setVerticalSpacing(8);
     compGrid->setColumnStretch(0, 1);
-    compGrid->addWidget(makeSectionLabel(tr("NAME OF COMPANY")), 0, 0);
-    compGrid->addWidget(makeSectionLabel(tr("DATE OF LAST ENTRY")), 0, 1);
+    auto* coLbl   = makeSectionLabel(tr("NAME OF COMPANY"));
+    auto* lastLbl = makeSectionLabel(tr("DATE OF LAST ENTRY"));
+    lastLbl->setAlignment(Qt::AlignRight);
+    compGrid->addWidget(coLbl, 0, 0);
+    compGrid->addWidget(lastLbl, 0, 1);
 
     m_companyNameLabel = new QLabel(tr("No Company Open"));
     m_companyNameLabel->setObjectName("infoValueLabel");
     m_companyNameLabel->setWordWrap(true);
     m_lastEntryLabel = new QLabel(tr("Press F3 to Select or Create"));
     m_lastEntryLabel->setObjectName("infoSubLabel");
+    m_lastEntryLabel->setAlignment(Qt::AlignRight);
     compGrid->addWidget(m_companyNameLabel, 1, 0);
     compGrid->addWidget(m_lastEntryLabel, 1, 1);
     iv->addLayout(compGrid);
@@ -115,12 +116,15 @@ GatewayScreen::GatewayScreen(QWidget* parent) : Screen(parent) {
     iv->addWidget(m_statsLabel);
     iv->addStretch(1);
 
-    // ---- Right pane: Gateway of ZBooks menu ----
+    // ---- Right pane: centered TallyPrime Gateway card ----
+    auto* rightPane = new QWidget;
+    auto* rv = new QVBoxLayout(rightPane);
+    rv->setContentsMargins(20, 40, 20, 20);
     auto* box = new QFrame;
     box->setObjectName("gatewayBox");
-    box->setFixedWidth(430);
+    box->setFixedWidth(330);
     auto* v = new QVBoxLayout(box);
-    v->setContentsMargins(0, 0, 0, 8);
+    v->setContentsMargins(0, 0, 0, 6);
     v->setSpacing(0);
 
     auto* header = new QLabel(tr("Gateway of ZBooks"));
@@ -135,13 +139,30 @@ GatewayScreen::GatewayScreen(QWidget* parent) : Screen(parent) {
     rebuildMenu();
     v->addWidget(m_list);
 
+    rv->addStretch(1);
+    rv->addWidget(box, 0, Qt::AlignHCenter);
+    rv->addStretch(2);
+
     outer->addWidget(infoPane, 1);
-    outer->addWidget(box, 0, Qt::AlignTop);
+    outer->addWidget(rightPane, 1);
 
     connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem* it) {
         const QString id = it->data(Qt::UserRole).toString();
         if (!id.isEmpty()) emit activated(id);
     });
+
+    // Keep F4-F9 direct voucher hotkeys active from Gateway even with clean sidebar
+    auto bindVch = [this](const char* seq, const char* id) {
+        auto* sc = new QShortcut(QKeySequence(QString::fromLatin1(seq)), this);
+        sc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(sc, &QShortcut::activated, this, [this, id] { emit activated(QString::fromLatin1(id)); });
+    };
+    bindVch("F4", "voucher.contra");
+    bindVch("F5", "voucher.payment");
+    bindVch("F6", "voucher.receipt");
+    bindVch("F7", "voucher.journal");
+    bindVch("F8", "voucher.sales");
+    bindVch("F9", "voucher.purchase");
 }
 
 void GatewayScreen::setSession(storage::CompanySession* session) {
@@ -153,33 +174,30 @@ void GatewayScreen::setSession(storage::CompanySession* session) {
 
 void GatewayScreen::rebuildMenu() {
     if (!m_list) return;
-    if (!m_session) {
-        ui::populateMenuList(m_list, kNoCompanyItems);
-        return;
-    }
     ui::populateMenuList(m_list, kItems);
 
-    const auto addons = core::loadTdlRegistry(TdlDialog::registryPath(m_session));
-    QVector<core::TdlMenuItem> extraMenus;
-    for (const core::TdlAddon& a : addons) {
-        if (!a.enabled) continue;
-        for (const core::TdlMenuItem& mi : a.menus) {
-            if (mi.targetMenu == "Gateway") extraMenus.push_back(mi);
+    if (m_session) {
+        const auto addons = core::loadTdlRegistry(TdlDialog::registryPath(m_session));
+        QVector<core::TdlMenuItem> extraMenus;
+        for (const core::TdlAddon& a : addons) {
+            if (!a.enabled) continue;
+            for (const core::TdlMenuItem& mi : a.menus) {
+                if (mi.targetMenu == "Gateway") extraMenus.push_back(mi);
+            }
         }
-    }
-    if (!extraMenus.isEmpty()) {
-        const int insertRow = qMax(0, m_list->count() - 2);
-        auto* hdr = new QListWidgetItem(tr("TDL ADD-ONS"));
-        hdr->setFlags(Qt::NoItemFlags);
-        m_list->insertItem(insertRow, hdr);
-        int pos = insertRow + 1;
-        for (const core::TdlMenuItem& mi : extraMenus) {
-            QString label = mi.title;
-            if (mi.hotkey != 0) label += QString("  [%1]").arg(QChar(mi.hotkey));
-            auto* it = new QListWidgetItem(label);
-            it->setData(Qt::UserRole, mi.actionId);
-            if (mi.hotkey != 0) it->setData(Qt::UserRole + 1, int(mi.hotkey));
-            m_list->insertItem(pos++, it);
+        if (!extraMenus.isEmpty()) {
+            const int insertRow = qMax(0, m_list->count() - 2);
+            auto* hdr = new QListWidgetItem(tr("TDL ADD-ONS"));
+            hdr->setFlags(Qt::NoItemFlags);
+            m_list->insertItem(insertRow, hdr);
+            int pos = insertRow + 1;
+            for (const core::TdlMenuItem& mi : extraMenus) {
+                auto* it = new QListWidgetItem(mi.title);
+                it->setData(Qt::UserRole, mi.actionId);
+                if (mi.hotkey != 0) it->setData(Qt::UserRole + 1, int(mi.hotkey));
+                m_list->insertItem(pos++, it);
+            }
+            m_list->setFixedHeight(m_list->sizeHintForRow(0) * m_list->count() + 14);
         }
     }
     if (m_list->count() > 1) m_list->setCurrentRow(1);
@@ -242,10 +260,10 @@ bool GatewayScreen::eventFilter(QObject* obj, QEvent* ev) {
 QList<ButtonSpec> GatewayScreen::buttons() {
     const bool open = (m_session != nullptr);
     QList<ButtonSpec> b;
-    b.push_back(ButtonSpec{"F2",     tr("Date"),     QKeySequence("F2"), [this] { emit dateChangeRequested(); }, open, open});
-    b.push_back(ButtonSpec{"Alt+F2", tr("Period"),   QKeySequence(),     [this] { emit periodChangeRequested(); }, open, open});
+    b.push_back(ButtonSpec{"F2",     tr("Date"),     QKeySequence("F2"), [this] { emit dateChangeRequested(); }, true, open});
+    b.push_back(ButtonSpec{"Alt+F2", tr("Period"),   QKeySequence(),     [this] { emit periodChangeRequested(); }, true, open});
     b.push_back(ButtonSpec{"F3",     tr("Company"),  QKeySequence(),     [this] { emit companyMenuRequested(); }, true, true});
-    b.push_back(ButtonSpec{"F11",    tr("Features"), QKeySequence(),     [this] { emit featuresRequested(); }, open, open, true});
+    b.push_back(ButtonSpec{"F11",    tr("Features"), QKeySequence(),     [this] { emit featuresRequested(); }, true, open, false, true});
 
     if (open) {
         const auto addons = core::loadTdlRegistry(TdlDialog::registryPath(m_session));
