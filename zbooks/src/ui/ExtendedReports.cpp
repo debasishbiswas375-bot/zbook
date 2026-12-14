@@ -1,4 +1,5 @@
 #include "ui/ExtendedReports.h"
+#include <QColor>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -11,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include "core/ExtendedCoreReports.h"
@@ -21,6 +23,7 @@
 #include "core/Tax.h"
 #include "storage/CompanySession.h"
 #include "ui/GstOnlineDialog.h"
+#include "ui/InvoicePrint.h"
 #include "ui/ReportScreens.h"
 #include "ui/VoucherScreen.h"
 
@@ -253,8 +256,10 @@ void EInvoiceWayBillScreen::reload() {
     }
 
     setHeaders({tr("Date"), tr("Party"), tr("Vch Type"), tr("Vch No."),
-                tr("Invoice Total"), tr("IRN Status"), tr("e-Way Bill No."), tr("Vehicle No.")}, {1});
+                tr("Invoice Total"), tr("IRN Status"), tr("e-Way Bill No."), tr("Valid Upto"),
+                tr("Mode / Vehicle"), tr("Pre-flight")}, {1});
     m_table->setRowCount(invs.size());
+    const core::CompanyProfile prof = m_session->profile();
     for (int i = 0; i < invs.size(); ++i) {
         const core::Voucher& v = invs[i];
         const QString tgt = "voucher:" + v.id;
@@ -262,19 +267,31 @@ void EInvoiceWayBillScreen::reload() {
         QString partyName;
         core::Paise total = 0;
         for (const core::VoucherEntry& e : v.entries) {
-            if (e.isDebit == pDr) {
-                if (partyName.isEmpty()) partyName = b.ledgerById.value(e.ledgerId).name;
+            const core::Ledger l = b.ledgerById.value(e.ledgerId);
+            const bool isPartyGrp = (l.groupId == "grp.debtors" || l.groupId == "grp.creditors" ||
+                                     l.groupId == "grp.cash" || l.groupId == "grp.bank");
+            if (e.isDebit == pDr && isPartyGrp) {
+                if (partyName.isEmpty()) partyName = l.name;
                 total += e.amount;
             }
         }
+        const QString irnDisp = v.einvStatus == "Cancelled"
+            ? tr("Cancelled")
+            : (v.irn.isEmpty() ? tr("Pending") : tr("IRN: %1...").arg(v.irn.left(10)));
+        const QString ewbDisp = v.ewbNo.isEmpty() ? tr("-") : QString("%1 (%2)").arg(v.ewbNo, v.ewbStatus.isEmpty() ? QStringLiteral("Gen") : v.ewbStatus);
+        const QString mStr = (v.transMode == "2") ? "Rail" : (v.transMode == "3") ? "Air" : (v.transMode == "4") ? "Ship" : "Road";
+        const QString vehDisp = v.vehicleNo.isEmpty() ? mStr : QString("%1 | %2").arg(mStr, v.vehicleNo);
+        const QStringList valErrs = core::validateEInvoice(b, m_session->manifest().companyName, prof, v);
         put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
         put(i, 1, partyName, false, false, tgt);
         put(i, 2, v.type, false, false, tgt);
         put(i, 3, QString::number(v.number), false, true, tgt);
         put(i, 4, core::formatRupees(total), false, true, tgt);
-        put(i, 5, v.irn.isEmpty() ? tr("Pending") : tr("Generated (%1...)").arg(v.irn.left(10)), false, false, tgt);
-        put(i, 6, v.ewbNo.isEmpty() ? tr("-") : v.ewbNo, false, false, tgt);
-        put(i, 7, v.vehicleNo.isEmpty() ? tr("-") : v.vehicleNo, false, false, tgt);
+        put(i, 5, irnDisp, false, false, tgt);
+        put(i, 6, ewbDisp, false, false, tgt);
+        put(i, 7, v.ewbValidUpto.isValid() ? v.ewbValidUpto.toString("dd-MM-yyyy") : tr("-"), false, false, tgt);
+        put(i, 8, vehDisp, false, false, tgt);
+        put(i, 9, valErrs.isEmpty() ? tr("Ready") : tr("%1 issues").arg(valErrs.size()), false, false, tgt);
     }
 }
 
@@ -286,9 +303,9 @@ void EInvoiceWayBillScreen::drill(const QString& target) {
 
 QList<ButtonSpec> EInvoiceWayBillScreen::extraButtons() {
     return {
-        ButtonSpec{"F5", tr("e-Inv JSON"),   QKeySequence("F5"), [this] { exportSelectedJson(false); }},
-        ButtonSpec{"F6", tr("EWB JSON"),     QKeySequence("F6"), [this] { exportSelectedJson(true); }},
-        ButtonSpec{"F7", tr("Upload Online"), QKeySequence("F7"), [this] {
+        ButtonSpec{"F5", tr("e-Inv JSON"),  QKeySequence("F5"), [this] { exportSelectedJson(false); }},
+        ButtonSpec{"F6", tr("EWB JSON"),    QKeySequence("F6"), [this] { exportSelectedJson(true); }},
+        ButtonSpec{"F7", tr("Online / API"),QKeySequence("F7"), [this] {
             QString vid;
             if (QTableWidgetItem* cur = m_table->currentItem()) {
                 const QString tgt = cur->data(Qt::UserRole).toString();
@@ -298,7 +315,38 @@ QList<ButtonSpec> EInvoiceWayBillScreen::extraButtons() {
             connect(&dlg, &GstOnlineDialog::voucherUpdated, this, [this] { reload(); });
             dlg.exec();
         }},
+        ButtonSpec{"F8", tr("Print EWB PDF"), QKeySequence("F8"), [this] { printSelectedEwb(); }},
+        ButtonSpec{"F9", tr("Validate"),      QKeySequence("F9"), [this] { validateSelected(); }},
     };
+}
+
+void EInvoiceWayBillScreen::printSelectedEwb() {
+    QTableWidgetItem* cur = m_table->currentItem();
+    if (!cur) { QMessageBox::information(this, title(), tr("Select an invoice row first.")); return; }
+    const QString tgt = cur->data(Qt::UserRole).toString();
+    if (!tgt.startsWith("voucher:")) return;
+    const core::Voucher v = m_vouchers.value(tgt.mid(8));
+    if (!v.id.isEmpty()) printEwayBillPdf(this, m_session, v);
+}
+
+void EInvoiceWayBillScreen::validateSelected() {
+    QTableWidgetItem* cur = m_table->currentItem();
+    if (!cur) { QMessageBox::information(this, title(), tr("Select an invoice row first.")); return; }
+    const QString tgt = cur->data(Qt::UserRole).toString();
+    if (!tgt.startsWith("voucher:")) return;
+    const core::Voucher v = m_vouchers.value(tgt.mid(8));
+    if (v.id.isEmpty()) return;
+    const core::Books b = loadBooks();
+    QStringList errs = core::validateEInvoice(b, m_session->manifest().companyName, m_session->profile(), v);
+    QStringList ewbErrs = core::validateEwayBill(b, m_session->manifest().companyName, m_session->profile(), v);
+    if (errs.isEmpty() && ewbErrs.isEmpty()) {
+        QMessageBox::information(this, title(), tr("All NIC e-Invoice (v1.1) & e-Way Bill validations passed!"));
+    } else {
+        QMessageBox::warning(this, title(),
+            tr("e-Invoice:\n%1\n\ne-Way Bill:\n%2")
+                .arg(errs.isEmpty() ? tr("Ready") : ("• " + errs.join("\n• ")),
+                     ewbErrs.isEmpty() ? tr("Ready") : ("• " + ewbErrs.join("\n• "))));
+    }
 }
 
 void EInvoiceWayBillScreen::exportSelectedJson(bool ewb) {
@@ -602,7 +650,28 @@ void BankReconScreen::changePeriod() {
     reload();
 }
 
-// ================================================================ GSTR-2A / 2B Reconciliation
+// ================================================================ GSTR-2A / 2B / IMS Reconciliation
+Gstr2ReconcileScreen::Gstr2ReconcileScreen(storage::CompanySession* s, QWidget* parent) : ReportScreen(s, parent) {
+    if (m_session) {
+        m_lastJson = m_session->setting(QStringLiteral("gstr2_cached_json")).toUtf8();
+        m_state = core::parseRecoState(m_session->setting(QStringLiteral("gstr2_reco_state")));
+    }
+}
+
+QString Gstr2ReconcileScreen::title() const {
+    static const char* kViews[] = {"Document View", "Supplier View", "Match Summary"};
+    static const char* kFilters[] = {"All", "Mismatch & Missing", "Suggested Match", "Matched", "Only in Books", "Only in 2A/2B"};
+    QString extra = QString("%1 | Filter: %2").arg(tr(kViews[m_viewMode % 3]), tr(kFilters[m_filterMode % 6]));
+    if (!m_filterGstin.isEmpty()) extra += QString(" | GSTIN: %1").arg(m_filterGstin);
+    return tr("GSTR-2A / 2B & IMS Reconciliation  [%1]").arg(extra);
+}
+
+void Gstr2ReconcileScreen::saveState() {
+    if (m_session) {
+        m_session->setSetting(QStringLiteral("gstr2_reco_state"), core::serializeRecoState(m_state));
+    }
+}
+
 void Gstr2ReconcileScreen::reload() {
     const core::Books b = loadBooks();
     m_vouchers.clear();
@@ -610,45 +679,338 @@ void Gstr2ReconcileScreen::reload() {
 
     QString err;
     const QByteArray payload = m_lastJson.isEmpty() ? QByteArrayLiteral("{}") : m_lastJson;
-    const auto rows = core::reconcileGstr2Json(b, payload, &err);
+    m_rows = core::reconcileGstr2Detailed(b, m_session->profile(), payload, m_state, &err);
 
-    setHeaders({tr("Status"), tr("Supplier GSTIN"), tr("Supplier / Party"), tr("Invoice No."),
-                tr("Date"), tr("Books Taxable"), tr("Books Tax"), tr("2A/2B Taxable"), tr("2A/2B Tax"), tr("Tax Diff")}, {2});
-    m_table->setRowCount(rows.size());
-    for (int i = 0; i < rows.size(); ++i) {
-        const auto& r = rows[i];
-        const QString tgt = r.voucherId.isEmpty() ? QString() : ("voucher:" + r.voucherId);
-        put(i, 0, r.status, true, false, tgt);
-        put(i, 1, r.supplierGstin, false, false, tgt);
-        put(i, 2, r.supplierName, false, false, tgt);
-        put(i, 3, r.invNo, false, false, tgt);
-        put(i, 4, r.invDate.isValid() ? r.invDate.toString("dd-MM-yyyy") : QString(), false, false, tgt);
-        put(i, 5, core::formatRupees(r.booksTaxable), false, true, tgt);
-        put(i, 6, core::formatRupees(r.booksTax), false, true, tgt);
-        put(i, 7, core::formatRupees(r.portalTaxable), false, true, tgt);
-        put(i, 8, core::formatRupees(r.portalTax), false, true, tgt);
-        put(i, 9, core::formatRupees(r.taxDiff()), r.taxDiff() != 0, true, tgt);
+    if (m_viewMode == 2) {
+        // Match Summary View
+        struct StatAgg { int count = 0; core::Paise bTx = 0, bTax = 0, pTx = 0, pTax = 0; };
+        const QStringList order = {"Matched", "Suggested Match", "Manual Match", "Mismatch", "Only in Books", "Only in 2A/2B"};
+        QHash<QString, StatAgg> agg;
+        for (const auto& r : m_rows) {
+            StatAgg& s = agg[r.status];
+            s.count++; s.bTx += r.booksTaxable; s.bTax += r.booksTax; s.pTx += r.portalTaxable; s.pTax += r.portalTax;
+        }
+        setHeaders({tr("Match Status"), tr("Invoices"), tr("Books Taxable"), tr("Books Tax"),
+                    tr("2A/2B Taxable"), tr("2A/2B Tax"), tr("Tax Diff")}, {0});
+        m_table->setRowCount(order.size() + 1);
+        int totC = 0; core::Paise tbTx = 0, tbT = 0, tpTx = 0, tpT = 0;
+        for (int i = 0; i < order.size(); ++i) {
+            const QString& st = order[i];
+            const StatAgg s = agg.value(st);
+            const QString tgt = "status:" + st;
+            put(i, 0, st, true, false, tgt);
+            put(i, 1, QString::number(s.count), false, true, tgt);
+            put(i, 2, core::formatRupees(s.bTx), false, true, tgt);
+            put(i, 3, core::formatRupees(s.bTax), false, true, tgt);
+            put(i, 4, core::formatRupees(s.pTx), false, true, tgt);
+            put(i, 5, core::formatRupees(s.pTax), false, true, tgt);
+            put(i, 6, core::formatRupees(s.bTax - s.pTax), (s.bTax != s.pTax), true, tgt);
+            totC += s.count; tbTx += s.bTx; tbT += s.bTax; tpTx += s.pTx; tpT += s.pTax;
+        }
+        const int t = order.size();
+        put(t, 0, tr("Total"), true);
+        put(t, 1, QString::number(totC), true, true);
+        put(t, 2, core::formatRupees(tbTx), true, true);
+        put(t, 3, core::formatRupees(tbT), true, true);
+        put(t, 4, core::formatRupees(tpTx), true, true);
+        put(t, 5, core::formatRupees(tpT), true, true);
+        put(t, 6, core::formatRupees(tbT - tpT), true, true);
+        return;
     }
+
+    if (m_viewMode == 1) {
+        // Supplier View
+        struct SupAgg { QString name, cfs; int docs = 0, issues = 0; core::Paise bTax = 0, pTax = 0; };
+        QHash<QString, SupAgg> byGstin;
+        QStringList keys;
+        for (const auto& r : m_rows) {
+            const QString k = r.supplierGstin.isEmpty() ? r.supplierName : r.supplierGstin;
+            if (!byGstin.contains(k)) keys << k;
+            SupAgg& sa = byGstin[k];
+            if (sa.name.isEmpty()) sa.name = r.supplierName;
+            if (!r.gstr1Filed.isEmpty()) sa.cfs = r.gstr1Filed;
+            sa.docs++;
+            if (r.status != "Matched" && r.status != "Manual Match") sa.issues++;
+            sa.bTax += r.booksTax;
+            sa.pTax += r.portalTax;
+        }
+        setHeaders({tr("Supplier GSTIN"), tr("Supplier Name"), tr("GSTR-1 Filed"), tr("Docs"),
+                    tr("Action / Mismatch"), tr("Books Tax"), tr("2A/2B Tax"), tr("Tax Diff")}, {1});
+        m_table->setRowCount(keys.size());
+        for (int i = 0; i < keys.size(); ++i) {
+            const QString& k = keys[i];
+            const SupAgg& sa = byGstin[k];
+            const QString tgt = "gstin:" + k;
+            put(i, 0, k, false, false, tgt);
+            put(i, 1, sa.name, false, false, tgt);
+            put(i, 2, sa.cfs.isEmpty() ? tr("-") : sa.cfs, false, false, tgt);
+            put(i, 3, QString::number(sa.docs), false, true, tgt);
+            put(i, 4, sa.issues == 0 ? tr("All Matched") : tr("%1 to review").arg(sa.issues), sa.issues > 0, true, tgt);
+            put(i, 5, core::formatRupees(sa.bTax), false, true, tgt);
+            put(i, 6, core::formatRupees(sa.pTax), false, true, tgt);
+            put(i, 7, core::formatRupees(sa.bTax - sa.pTax), sa.bTax != sa.pTax, true, tgt);
+        }
+        return;
+    }
+
+    // Document View (default)
+    m_visibleRows.clear();
+    for (const auto& r : m_rows) {
+        if (!m_filterGstin.isEmpty() && r.supplierGstin != m_filterGstin && r.supplierName != m_filterGstin) continue;
+        if (m_filterMode == 1 && (r.status == "Matched" || r.status == "Manual Match")) continue;
+        if (m_filterMode == 2 && r.status != "Suggested Match") continue;
+        if (m_filterMode == 3 && r.status != "Matched") continue;
+        if (m_filterMode == 4 && r.status != "Only in Books") continue;
+        if (m_filterMode == 5 && r.status != "Only in 2A/2B") continue;
+        m_visibleRows.push_back(r);
+    }
+
+    setHeaders({tr("Status"), tr("Match Detail"), tr("Action"), tr("Cat"), tr("Supplier GSTIN"), tr("Party Name"),
+                tr("Invoice No."), tr("Date"), tr("Books Tax"), tr("2A/2B Tax"), tr("Tax Diff"),
+                tr("ITC / Sec 16(4)")}, {5});
+    m_table->setRowCount(m_visibleRows.size() + 1);
+    core::Paise sumBTax = 0, sumPTax = 0;
+    for (int i = 0; i < m_visibleRows.size(); ++i) {
+        const auto& r = m_visibleRows[i];
+        const QString tgt = QString("doc:%1").arg(i);
+        put(i, 0, r.status, true, false, tgt);
+        put(i, 1, r.matchReason, false, false, tgt);
+        put(i, 2, r.action, false, false, tgt);
+        put(i, 3, r.category, false, false, tgt);
+        put(i, 4, r.supplierGstin, false, false, tgt);
+        put(i, 5, r.supplierName, false, false, tgt);
+        put(i, 6, r.invNo, false, false, tgt);
+        put(i, 7, r.invDate.isValid() ? r.invDate.toString("dd-MM-yyyy") : QString(), false, false, tgt);
+        put(i, 8, core::formatRupees(r.booksTax), false, true, tgt);
+        put(i, 9, core::formatRupees(r.portalTax), false, true, tgt);
+        put(i, 10, core::formatRupees(r.taxDiff()), r.taxDiff() != 0, true, tgt);
+        put(i, 11, QString("%1 [%2]").arg(r.itcEligibility, r.itcClaimPeriod), false, false, tgt);
+        sumBTax += r.booksTax; sumPTax += r.portalTax;
+    }
+    const int tot = m_visibleRows.size();
+    put(tot, 5, tr("Total (%1 Documents)").arg(m_visibleRows.size()), true);
+    put(tot, 8, core::formatRupees(sumBTax), true, true);
+    put(tot, 9, core::formatRupees(sumPTax), true, true);
+    put(tot, 10, core::formatRupees(sumBTax - sumPTax), true, true);
 }
 
 void Gstr2ReconcileScreen::drill(const QString& target) {
-    if (!target.startsWith("voucher:")) return;
-    const auto it = m_vouchers.constFind(target.mid(8));
-    if (it != m_vouchers.constEnd()) emit openScreen(new VoucherScreen(m_session, *it));
+    if (target.startsWith("status:")) {
+        const QString st = target.mid(7);
+        m_viewMode = 0;
+        m_filterGstin.clear();
+        if (st == "Suggested Match") m_filterMode = 2;
+        else if (st == "Matched") m_filterMode = 3;
+        else if (st == "Only in Books") m_filterMode = 4;
+        else if (st == "Only in 2A/2B") m_filterMode = 5;
+        else if (st == "Mismatch") m_filterMode = 1;
+        else m_filterMode = 0;
+        emit chromeChanged();
+        reload();
+        return;
+    }
+    if (target.startsWith("gstin:")) {
+        m_filterGstin = target.mid(6);
+        m_viewMode = 0;
+        m_filterMode = 0;
+        emit chromeChanged();
+        reload();
+        return;
+    }
+    if (target.startsWith("doc:")) {
+        const int idx = target.mid(4).toInt();
+        if (idx >= 0 && idx < m_visibleRows.size()) openMatchDetailDialog(idx);
+    }
+}
+
+void Gstr2ReconcileScreen::openMatchDetailDialog(int rowIdx) {
+    const core::Gstr2MatchRow r = m_visibleRows[rowIdx];
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Purchase Reconciliation Detail — %1 (%2)").arg(r.invNo, r.status));
+    dlg.setMinimumWidth(640);
+    auto* v = new QVBoxLayout(&dlg);
+
+    auto* info = new QLabel(tr("<b>Status:</b> %1 (%2) &nbsp;|&nbsp; <b>Category:</b> %3 &nbsp;|&nbsp; <b>GSTR-1 Filed:</b> %4<br/>"
+                               "<b>Action:</b> %5 &nbsp;|&nbsp; <b>ITC Eligibility:</b> %6 &nbsp;|&nbsp; <b>Claim Period:</b> %7")
+        .arg(r.status.toHtmlEscaped(), r.matchReason.isEmpty() ? "-" : r.matchReason.toHtmlEscaped(),
+             r.category.isEmpty() ? "-" : r.category, r.gstr1Filed.isEmpty() ? "-" : r.gstr1Filed,
+             r.action, r.itcEligibility, r.itcClaimPeriod));
+    v->addWidget(info);
+
+    auto* tbl = new QTableWidget(7, 4);
+    tbl->setHorizontalHeaderLabels({tr("Field"), tr("Books (Purchase Voucher)"), tr("GST Portal (2A / 2B / IMS)"), tr("Difference")});
+    tbl->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    tbl->verticalHeader()->setVisible(false);
+    auto setR = [&](int row, const QString& fld, const QString& bVal, const QString& pVal, const QString& diff, bool warn) {
+        tbl->setItem(row, 0, new QTableWidgetItem(fld));
+        tbl->setItem(row, 1, new QTableWidgetItem(bVal));
+        tbl->setItem(row, 2, new QTableWidgetItem(pVal));
+        auto* d = new QTableWidgetItem(diff);
+        if (warn) d->setForeground(QColor("#b00020"));
+        tbl->setItem(row, 3, d);
+    };
+    setR(0, tr("Supplier GSTIN"), r.supplierGstin, r.supplierGstin, "-", false);
+    setR(1, tr("Invoice No."), r.voucherId.isEmpty() ? "-" : r.invNo, r.portalKey.isEmpty() ? "-" : r.invNo, r.status == "Matched" ? "Match" : r.matchReason, r.status != "Matched");
+    setR(2, tr("Invoice Date"), r.invDate.isValid() ? r.invDate.toString("dd-MM-yyyy") : "-", r.portalDate.isValid() ? r.portalDate.toString("dd-MM-yyyy") : "-", "-", false);
+    setR(3, tr("Taxable Value"), core::formatRupees(r.booksTaxable), core::formatRupees(r.portalTaxable), core::formatRupees(r.taxableDiff()), r.taxableDiff() != 0);
+    setR(4, tr("IGST"), core::formatRupees(r.booksIgst), core::formatRupees(r.portalIgst), core::formatRupees(r.booksIgst - r.portalIgst), r.booksIgst != r.portalIgst);
+    setR(5, tr("CGST / SGST"), core::formatRupees(r.booksCgst + r.booksSgst), core::formatRupees(r.portalCgst + r.portalSgst),
+         core::formatRupees((r.booksCgst + r.booksSgst) - (r.portalCgst + r.portalSgst)),
+         (r.booksCgst + r.booksSgst) != (r.portalCgst + r.portalSgst));
+    setR(6, tr("Total Tax"), core::formatRupees(r.booksTax), core::formatRupees(r.portalTax), core::formatRupees(r.taxDiff()), r.taxDiff() != 0);
+    v->addWidget(tbl);
+
+    auto* actRow = new QHBoxLayout;
+    const QString docKey = r.voucherId.isEmpty() ? r.portalKey : r.voucherId;
+    auto* accBtn = new QPushButton(tr("Accept"));
+    auto* penBtn = new QPushButton(tr("Mark Pending"));
+    auto* ignBtn = new QPushButton(tr("Ignore"));
+    auto* rejBtn = new QPushButton(tr("Reject (IMS)"));
+    actRow->addWidget(accBtn); actRow->addWidget(penBtn); actRow->addWidget(ignBtn); actRow->addWidget(rejBtn);
+    actRow->addStretch(1);
+
+    auto setAct = [&](const QString& a) {
+        m_state.docActions.insert(docKey, a);
+        saveState();
+        dlg.accept();
+        reload();
+    };
+    connect(accBtn, &QPushButton::clicked, &dlg, [&] { setAct(QStringLiteral("Accepted")); });
+    connect(penBtn, &QPushButton::clicked, &dlg, [&] { setAct(QStringLiteral("Pending")); });
+    connect(ignBtn, &QPushButton::clicked, &dlg, [&] { setAct(QStringLiteral("Ignored")); });
+    connect(rejBtn, &QPushButton::clicked, &dlg, [&] { setAct(QStringLiteral("Rejected")); });
+
+    if (!r.voucherId.isEmpty() && !r.portalKey.isEmpty()) {
+        auto* copyBtn = new QPushButton(tr("Copy Portal Inv No/Date -> Books"));
+        connect(copyBtn, &QPushButton::clicked, &dlg, [&] {
+            core::Voucher uv = m_vouchers.value(r.voucherId);
+            if (!uv.id.isEmpty()) {
+                uv.refNo = r.invNo;
+                if (r.portalDate.isValid()) uv.refDate = r.portalDate;
+                QString err;
+                if (m_session->vouchers().update(uv, uv.date, &err)) {
+                    dlg.accept();
+                    reload();
+                } else {
+                    QMessageBox::warning(&dlg, title(), err);
+                }
+            }
+        });
+        actRow->addWidget(copyBtn);
+    }
+    if (!r.voucherId.isEmpty() && m_state.manualLinks.contains(r.voucherId)) {
+        auto* unlkBtn = new QPushButton(tr("Unlink"));
+        connect(unlkBtn, &QPushButton::clicked, &dlg, [&] {
+            m_state.manualLinks.remove(r.voucherId);
+            saveState();
+            dlg.accept();
+            reload();
+        });
+        actRow->addWidget(unlkBtn);
+    } else if (r.status == "Only in Books") {
+        auto* linkBtn = new QPushButton(tr("Link to 2A/2B..."));
+        connect(linkBtn, &QPushButton::clicked, &dlg, [&] {
+            QStringList opts, keys;
+            for (const auto& pr : m_rows) {
+                if (pr.status == "Only in 2A/2B") {
+                    opts << QString("%1 | %2 | %3 | Tax: %4").arg(pr.supplierGstin, pr.invNo, pr.invDate.toString("dd-MM-yy"), core::formatRupees(pr.portalTax));
+                    keys << pr.portalKey;
+                }
+            }
+            if (opts.isEmpty()) { QMessageBox::information(&dlg, title(), tr("No unlinked 2A/2B invoices available.")); return; }
+            bool ok = false;
+            const QString picked = QInputDialog::getItem(&dlg, tr("Manual Link"), tr("Select matching 2A/2B invoice:"), opts, 0, false, &ok);
+            const int pIdx = opts.indexOf(picked);
+            if (ok && pIdx >= 0) {
+                m_state.manualLinks.insert(r.voucherId, keys[pIdx]);
+                saveState();
+                dlg.accept();
+                reload();
+            }
+        });
+        actRow->addWidget(linkBtn);
+    }
+
+    if (!r.voucherId.isEmpty()) {
+        auto* openBtn = new QPushButton(tr("Open Voucher"));
+        connect(openBtn, &QPushButton::clicked, &dlg, [&] {
+            const core::Voucher vv = m_vouchers.value(r.voucherId);
+            dlg.accept();
+            if (!vv.id.isEmpty()) emit openScreen(new VoucherScreen(m_session, vv));
+        });
+        actRow->addWidget(openBtn);
+    } else if (r.status == "Only in 2A/2B") {
+        auto* crtBtn = new QPushButton(tr("Create Purchase Voucher"));
+        connect(crtBtn, &QPushButton::clicked, &dlg, [&] {
+            // Ensure supplier ledger exists under Sundry Creditors
+            QVector<core::Ledger> leds = m_session->ledgers().list();
+            QString partyId;
+            for (const core::Ledger& l : leds) {
+                if (!r.supplierGstin.isEmpty() && l.gstin.compare(r.supplierGstin, Qt::CaseInsensitive) == 0) { partyId = l.id; break; }
+            }
+            if (partyId.isEmpty()) {
+                core::Ledger sup{QString(), r.supplierName.isEmpty() ? r.supplierGstin : r.supplierName,
+                                 QStringLiteral("grp.creditors"), 0, false, 0, QString(), QString(), QString(), r.supplierGstin, QString()};
+                QString lerr;
+                if (m_session->ledgers().save(sup, &lerr)) partyId = sup.id;
+            }
+            dlg.accept();
+            emit openScreen(new VoucherScreen(m_session, QStringLiteral("Purchase")));
+        });
+        actRow->addWidget(crtBtn);
+    }
+
+    auto* closeBtn = new QPushButton(tr("Close"));
+    connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    actRow->addWidget(closeBtn);
+    v->addLayout(actRow);
+    dlg.exec();
 }
 
 QList<ButtonSpec> Gstr2ReconcileScreen::extraButtons() {
-    return {ButtonSpec{"F5", tr("Load 2A/2B JSON"), QKeySequence("F5"), [this] { loadPortalJson(); }}};
+    return {
+        ButtonSpec{"F4", tr("View Mode"),       QKeySequence("F4"), [this] { m_viewMode = (m_viewMode + 1) % 3; emit chromeChanged(); reload(); }},
+        ButtonSpec{"F5", tr("Load 2A/2B JSON"), QKeySequence("F5"), [this] { loadPortalJson(); }},
+        ButtonSpec{"F6", tr("Filter Status"),   QKeySequence("F6"), [this] { m_filterMode = (m_filterMode + 1) % 6; m_filterGstin.clear(); m_viewMode = 0; emit chromeChanged(); reload(); }},
+        ButtonSpec{"F7", tr("Accept Suggested"),QKeySequence("F7"), [this] { acceptSuggested(); }},
+        ButtonSpec{"F8", tr("Export IMS JSON"), QKeySequence("F8"), [this] { exportIms(); }},
+    };
 }
 
 void Gstr2ReconcileScreen::loadPortalJson() {
-    const QString path = QFileDialog::getOpenFileName(this, tr("Select GSTR-2A / GSTR-2B JSON from GST Portal"),
+    const QString path = QFileDialog::getOpenFileName(this, tr("Select GSTR-2A / GSTR-2B / IMS JSON from GST Portal"),
                                                       QString(), tr("JSON (*.json)"));
     if (path.isEmpty()) return;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this, title(), tr("Cannot read file.")); return; }
     m_lastJson = f.readAll();
+    if (m_session) m_session->setSetting(QStringLiteral("gstr2_cached_json"), QString::fromUtf8(m_lastJson));
+    m_filterGstin.clear();
+    m_viewMode = 0;
     reload();
+}
+
+void Gstr2ReconcileScreen::acceptSuggested() {
+    int count = 0;
+    for (const auto& r : m_rows) {
+        if ((r.status == "Matched" || r.status == "Suggested Match") && r.action != "Accepted") {
+            const QString k = r.voucherId.isEmpty() ? r.portalKey : r.voucherId;
+            if (!k.isEmpty()) { m_state.docActions.insert(k, QStringLiteral("Accepted")); ++count; }
+        }
+    }
+    saveState();
+    reload();
+    QMessageBox::information(this, title(), tr("Marked %1 Matched / Suggested Match invoices as Accepted.").arg(count));
+}
+
+void Gstr2ReconcileScreen::exportIms() {
+    const QByteArray json = core::exportImsActionJson(m_rows, m_session->profile().gstin);
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save IMS Action JSON"), QStringLiteral("IMS_Actions.json"), tr("JSON (*.json)"));
+    if (path.isEmpty()) return;
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) { QMessageBox::warning(this, title(), tr("Cannot write file.")); return; }
+    f.write(json);
+    QMessageBox::information(this, title(), tr("Saved IMS Actions JSON to:\n%1").arg(path));
 }
 
 // ================================================================ GSTR-9 Annual Summary

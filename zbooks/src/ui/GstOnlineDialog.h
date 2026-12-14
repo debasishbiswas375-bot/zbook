@@ -18,7 +18,10 @@ class QTextEdit;
 class GstOnlineDialog : public QDialog {
     Q_OBJECT
 public:
-    enum class Target { Gstr1 = 0, Gstr3b = 1, EInvoice = 2, EwayBill = 3 };
+    enum class Target {
+        Gstr1 = 0, Gstr3b = 1, EInvoice = 2, EwayBill = 3,
+        EwbByIrn = 4, CancelIrn = 5, UpdateVehicle = 6, ExtendEwb = 7, CancelEwb = 8
+    };
 
     explicit GstOnlineDialog(storage::CompanySession* session, Target initialTarget = Target::Gstr1,
                              const QString& voucherId = QString(), QWidget* parent = nullptr);
@@ -36,7 +39,7 @@ private:
     QString currentTargetUrl() const;
     void uploadOnline();
     void sendUploadRequest(const QString& url, const QByteArray& payload, const QByteArray& bearerToken,
-                           const core::Voucher& targetVoucher, bool isEinvoice, bool isEwb);
+                           const core::Voucher& targetVoucher, Target tgt);
     void saveAndOpenPortal(bool autoSaveToDocs, const QString& portalUrl);
 
     storage::CompanySession* m_session;
@@ -48,13 +51,21 @@ private:
     QLineEdit* m_fromEdit = nullptr;
     QLineEdit* m_toEdit = nullptr;
     QComboBox* m_voucherCombo = nullptr;
+    QLineEdit* m_extraParam1 = nullptr;
+    QLineEdit* m_extraParam2 = nullptr;
+    QComboBox* m_reasonCombo = nullptr;
     QLineEdit* m_apiUser = nullptr;
     QLineEdit* m_apiPass = nullptr;
     QLineEdit* m_authUrl = nullptr;
     QLineEdit* m_gstr1Url = nullptr;
     QLineEdit* m_gstr3bUrl = nullptr;
     QLineEdit* m_einvUrl = nullptr;
+    QLineEdit* m_einvCancelUrl = nullptr;
     QLineEdit* m_ewbUrl = nullptr;
+    QLineEdit* m_ewbIrnUrl = nullptr;
+    QLineEdit* m_ewbVehUrl = nullptr;
+    QLineEdit* m_ewbExtUrl = nullptr;
+    QLineEdit* m_ewbCancelUrl = nullptr;
     QLineEdit* m_clientId = nullptr;
     QLineEdit* m_clientSecret = nullptr;
     QPushButton* m_uploadBtn = nullptr;

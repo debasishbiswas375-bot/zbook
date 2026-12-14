@@ -7,19 +7,42 @@
 
 namespace core {
 
-// ---- GSTR-2A / GSTR-2B Reconciliation ----
+// ---- GSTR-2A / GSTR-2B / IMS Purchase Reconciliation (ported from india-compliance) ----
+struct RecoState {
+    QHash<QString, QString> manualLinks; // voucherId -> portalKey
+    QHash<QString, QString> docActions;  // docKey (voucherId or portalKey) -> "Accepted" / "Pending" / "Ignored" / "Rejected"
+};
+RecoState parseRecoState(const QString& jsonText);
+QString   serializeRecoState(const RecoState& state);
+
 struct Gstr2MatchRow {
-    QString status;          // "Matched", "Mismatch", "Only in Books", "Only in 2A/2B"
+    QString status;          // "Matched", "Suggested Match", "Mismatch", "Manual Match", "Only in Books", "Only in 2A/2B"
+    QString matchReason;     // "Exact", "Fuzzy Bill No", "Rounding <= 1.00", "PAN Match", "Manual Link", etc.
+    QString category;        // "B2B", "B2BA", "CDNR", "CDNRA", "ISD", "IMPG", "IMPGSEZ", "B2BCN", "B2BDN"
+    QString action;          // "Pending", "Accepted", "Ignored", "Rejected"
+    QString portalKey;       // deterministic key for manual linking & actions
     QString supplierGstin;
     QString supplierName;
     QString invNo;
     QDate   invDate;
+    QDate   portalDate;
     QString voucherId;       // empty if Only in 2A/2B
-    Paise   booksTaxable = 0, booksTax = 0;
-    Paise   portalTaxable = 0, portalTax = 0;
+    QString pos;
+    bool    booksRcm = false, portalRcm = false;
+    QString gstr1Filed;      // "Y" / "N" / ""
+    QString itcAvailable;    // "Y" / "N" / "T" (+ reason)
+    QString itcEligibility;  // "Eligible", "Ineligible 17(5)", "PoS Restricted", "Post Sec 16(4)"
+    QString itcClaimPeriod;  // "MMYYYY" or "Deferred"
+    QString portalIrn;
+    Paise   booksTaxable = 0, booksTax = 0, booksIgst = 0, booksCgst = 0, booksSgst = 0;
+    Paise   portalTaxable = 0, portalTax = 0, portalIgst = 0, portalCgst = 0, portalSgst = 0;
+    Paise   taxableDiff() const { return booksTaxable - portalTaxable; }
     Paise   taxDiff() const { return booksTax - portalTax; }
 };
 QVector<Gstr2MatchRow> reconcileGstr2Json(const Books& b, const QByteArray& rawJson, QString* errorOut = nullptr);
+QVector<Gstr2MatchRow> reconcileGstr2Detailed(const Books& b, const CompanyProfile& profile, const QByteArray& rawJson,
+                                              const RecoState& state, QString* errorOut = nullptr);
+QByteArray exportImsActionJson(const QVector<Gstr2MatchRow>& rows, const QString& companyGstin);
 
 // ---- GSTR-9 Annual Return Summary ----
 struct Gstr9Row { QString tableNo, description; Paise taxable = 0, igst = 0, cgst = 0, sgst = 0; bool bold = false; };

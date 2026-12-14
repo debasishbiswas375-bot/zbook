@@ -62,7 +62,7 @@ private:
     void exportJson();
 };
 
-// e-Invoice (IRN) & e-Way Bill Register + NIC JSON Export.
+// e-Invoice (IRN) & e-Way Bill Register + NIC JSON Export + Lifecycle & PDF.
 class EInvoiceWayBillScreen : public ReportScreen {
     Q_OBJECT
 public:
@@ -74,6 +74,8 @@ protected:
     QList<ButtonSpec> extraButtons() override;
 private:
     void exportSelectedJson(bool ewb);
+    void printSelectedEwb();
+    void validateSelected();
     QHash<QString, core::Voucher> m_vouchers;
 };
 
@@ -139,20 +141,30 @@ private:
     QVector<QString> m_voucherIds;
 };
 
-// GSTR-2A / GSTR-2B Reconciliation against Purchase & Debit Note vouchers.
+// GSTR-2A / GSTR-2B / IMS Purchase Reconciliation Workbench (ported from india-compliance).
 class Gstr2ReconcileScreen : public ReportScreen {
     Q_OBJECT
 public:
-    explicit Gstr2ReconcileScreen(storage::CompanySession* s, QWidget* parent = nullptr) : ReportScreen(s, parent) {}
-    QString title() const override { return tr("GSTR-2A / 2B Reconciliation"); }
+    explicit Gstr2ReconcileScreen(storage::CompanySession* s, QWidget* parent = nullptr);
+    QString title() const override;
 protected:
     void reload() override;
     void drill(const QString& target) override;
     QList<ButtonSpec> extraButtons() override;
 private:
     void loadPortalJson();
+    void acceptSuggested();
+    void exportIms();
+    void openMatchDetailDialog(int rowIdx);
+    void saveState();
     QByteArray m_lastJson;
+    core::RecoState m_state;
+    QVector<core::Gstr2MatchRow> m_rows;
+    QVector<core::Gstr2MatchRow> m_visibleRows;
     QHash<QString, core::Voucher> m_vouchers;
+    int m_viewMode = 0;      // 0 = Document View, 1 = Supplier View, 2 = Match Summary
+    int m_filterMode = 0;    // 0 = All, 1 = Mismatch/Missing, 2 = Suggested, 3 = Matched, 4 = Only in Books, 5 = Only in 2A/2B
+    QString m_filterGstin;
 };
 
 // GSTR-9 Annual Return Summary.

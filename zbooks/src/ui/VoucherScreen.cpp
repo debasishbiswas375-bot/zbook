@@ -19,6 +19,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QShortcut>
 #include <QStringListModel>
 #include <QStyle>
@@ -64,6 +65,24 @@ bool isRoundOffLedger(const core::Ledger* l) {
     QString c = l->name;
     c.remove(' ');
     return c.contains("round", Qt::CaseInsensitive);
+}
+
+int extractPercentBpFromName(const QString& name) {
+    static const QRegularExpression re(QStringLiteral("(\\d{1,2}(?:\\.\\d{1,2})?)\\s*%"));
+    const auto m = re.match(name);
+    if (!m.hasMatch()) return 0;
+    int bp = 0;
+    return core::parseRatePercent(m.captured(1), &bp) ? bp : 0;
+}
+
+int snapGstSlabBp(int obsBp) {
+    static const int kSlabs[] = {25, 100, 300, 500, 1200, 1800, 2800};
+    int best = 0, bestDiff = 25;
+    for (int s : kSlabs) {
+        const int d = qAbs(obsBp - s);
+        if (d <= bestDiff) { bestDiff = d; best = s; }
+    }
+    return best;
 }
 
 bool parseSignedRupeesOrPercent(const QString& text, core::Paise baseSubtotal, core::Paise* out) {
@@ -135,6 +154,21 @@ VoucherScreen::VoucherScreen(storage::CompanySession* session, const core::Vouch
     m_vehicleNo = v.vehicleNo;
     m_transporter = v.transporter;
     m_distanceKm = v.distanceKm;
+    m_subSupplyType = v.subSupplyType;
+    m_transMode = v.transMode.isEmpty() ? QStringLiteral("1") : v.transMode;
+    m_vehicleType = v.vehicleType.isEmpty() ? QStringLiteral("R") : v.vehicleType;
+    m_transporterId = v.transporterId;
+    m_transDocNo = v.transDocNo;
+    m_transDocDate = v.transDocDate;
+    m_ewbValidUpto = v.ewbValidUpto;
+    m_fromPincode = v.fromPincode;
+    m_toPincode = v.toPincode;
+    m_signedQrCode = v.signedQrCode;
+    m_einvStatus = v.einvStatus;
+    m_ewbStatus = v.ewbStatus;
+    m_isReverseCharge = v.isReverseCharge;
+    m_itcEligibility = v.itcEligibility.isEmpty() ? QStringLiteral("Eligible") : v.itcEligibility;
+    m_itcClaimPeriod = v.itcClaimPeriod;
     m_lastSaved = v;
     m_hasLastSaved = true;
     if (isInvoiceType()) {
@@ -374,14 +408,14 @@ void VoucherScreen::buildUi() {
                        static_cast<QWidget*>(m_itemAccount), static_cast<QWidget*>(m_narration)}) {
         w->installEventFilter(this);
     }
-    connect(m_supply, &QComboBox::currentIndexChanged, this, [this] { refreshTotals(); });
+    connect(m_supply, &QComboBox::currentIndexChanged, this, [this] { recalcAutoExtraLedgers(); });
     connect(m_itemParty, &QLineEdit::textChanged, this, [this] {
         refreshLiveBalances();
         if (m_lastFocus == m_itemParty) refreshSidePanel(m_itemParty);
     });
     connect(m_itemAccount, &QLineEdit::textChanged, this, [this] {
         refreshLiveBalances();
-        refreshTotals();
+        recalcAutoExtraLedgers();
         if (m_lastFocus == m_itemAccount) refreshSidePanel(m_itemAccount);
     });
     connect(m_sideList, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
@@ -511,6 +545,41 @@ void VoucherScreen::loadMasters() {
     m_booksSnapshot = core::Books::load(m_session->groups(), m_session->ledgers(), m_session->vouchers(),
                                         pFrom, pTo, &m_session->stockGroups(), &m_session->units(), &m_session->stockItems(),
                                         &m_session->godowns(), &m_session->costCentres());
+
+    // Infer standard GST slabs from past saved/Tally-synced invoices when stock/sales masters have 0% rate
+    m_inferredItemGstBp.clear();
+    m_inferredAccountGstBp.clear();
+    QHash<QString, const core::Ledger*> ledMap;
+    for (const core::Ledger& l : m_ledgers) ledMap.insert(l.id, &l);
+    const QVector<core::Voucher> hist = m_session->vouchers().findByDateRange(pFrom, pTo);
+    for (const core::Voucher& v : hist) {
+        if (v.items.isEmpty()) continue;
+        core::Paise sub = 0, gstSum = 0;
+        for (const core::InventoryEntry& ie : v.items) sub += ie.amount;
+        if (sub <= 0) continue;
+        QString acctId;
+        for (const core::VoucherEntry& e : v.entries) {
+            const core::Ledger* l = ledMap.value(e.ledgerId, nullptr);
+            if (!l) continue;
+            const QString k = detectGstKind(l);
+            if (k == "CGST" || k == "SGST" || k == "IGST") gstSum += e.amount;
+            else if (acctId.isEmpty() && (l->groupId == "grp.sales" || l->groupId == "grp.purchase")) acctId = l->id;
+        }
+        if (gstSum <= 0) continue;
+        const int obsBp = int(core::divRoundHalfUp(gstSum * 10000, sub));
+        const int snapped = snapGstSlabBp(obsBp);
+        if (snapped <= 0) continue;
+        if (v.items.size() == 1) m_inferredItemGstBp.insert(v.items[0].itemId, snapped);
+        if (!acctId.isEmpty()) m_inferredAccountGstBp.insert(acctId, snapped);
+    }
+}
+
+int VoucherScreen::effectiveItemGstBp(const core::StockItem* item, const core::Ledger* acct) const {
+    if (item && item->gstRateBp > 0) return item->gstRateBp;
+    if (item && m_inferredItemGstBp.value(item->id, 0) > 0) return m_inferredItemGstBp.value(item->id);
+    if (acct && acct->gstRateBp > 0) return acct->gstRateBp;
+    if (acct && m_inferredAccountGstBp.value(acct->id, 0) > 0) return m_inferredAccountGstBp.value(acct->id);
+    return 0;
 }
 
 void VoucherScreen::refreshLiveBalances() {
@@ -786,6 +855,12 @@ void VoucherScreen::clearForm() {
         m_vehicleNo.clear(); m_transporter.clear();
         m_ackDate = QDate(); m_ewbDate = QDate();
         m_distanceKm = 0;
+        m_subSupplyType = 1; m_transMode = QStringLiteral("1"); m_vehicleType = QStringLiteral("R");
+        m_transporterId.clear(); m_transDocNo.clear(); m_fromPincode.clear(); m_toPincode.clear();
+        m_signedQrCode.clear(); m_einvStatus.clear(); m_ewbStatus.clear(); m_itcClaimPeriod.clear();
+        m_itcEligibility = QStringLiteral("Eligible");
+        m_transDocDate = QDate(); m_ewbValidUpto = QDate();
+        m_isReverseCharge = false;
     }
     updateModeUi();
 
@@ -874,6 +949,7 @@ int VoucherScreen::addItemRow() {
     connect(r.qty,    &QLineEdit::textChanged, this, [this, i] { recalcItemRowAmount(i); });
     connect(r.rate,   &QLineEdit::textChanged, this, [this, i] { recalcItemRowAmount(i); });
     connect(r.disc,   &QLineEdit::textChanged, this, [this, i] { recalcItemRowAmount(i); });
+    connect(r.amount, &QLineEdit::textEdited,  this, [this] { recalcAutoExtraLedgers(); });
     connect(r.amount, &QLineEdit::textChanged, this, [this] { refreshTotals(); });
     connect(r.item,   &QLineEdit::textChanged, this, [this, i] {
         if (i < m_itemRows.size() && m_lastFocus == m_itemRows[i].item) refreshSidePanel(m_itemRows[i].item);
@@ -898,6 +974,7 @@ int VoucherScreen::addItemLedgerRow(const QString& ledgerName, core::Paise amoun
     r.amount = new QLineEdit;
     r.amount->setAlignment(Qt::AlignRight);
     r.amount->setPlaceholderText("0.00");
+    r.autoAmount = !hasAmount;
     if (hasAmount) r.amount->setText(core::formatRupees(amount));
 
     r.ledger->setProperty(kRole, RItemExtraLedger);
@@ -914,7 +991,15 @@ int VoucherScreen::addItemLedgerRow(const QString& ledgerName, core::Paise amoun
         if (i < m_itemLedgerRows.size() && m_lastFocus == m_itemLedgerRows[i].ledger)
             refreshSidePanel(m_itemLedgerRows[i].ledger);
     });
-    connect(r.amount, &QLineEdit::textChanged, this, [this] { refreshTotals(); });
+    connect(r.amount, &QLineEdit::textEdited, this, [this, i] {
+        if (i < m_itemLedgerRows.size()) {
+            m_itemLedgerRows[i].autoAmount = false;
+            recalcAutoExtraLedgers();
+        }
+    });
+    connect(r.amount, &QLineEdit::textChanged, this, [this] {
+        if (!m_recalcGuard) refreshTotals();
+    });
 
     m_itemLedgerRows.push_back(r);
     return i;
@@ -952,17 +1037,19 @@ bool VoucherScreen::resolveExtraLedger(int i) {
         if (n == 1) found = only;
     }
     if (!found) { showError(tr("No ledger \"%1\" found. Press Alt+C to create one.").arg(text)); return false; }
+    const bool ledgerChanged = (edit->text().trimmed().compare(found->name, Qt::CaseInsensitive) != 0);
     edit->setText(found->name);
+    if (ledgerChanged || m_itemLedgerRows[i].amount->text().trimmed().isEmpty()) {
+        m_itemLedgerRows[i].autoAmount = true;
+    }
     m_status->clear();
     return true;
 }
 
-void VoucherScreen::autoFillExtraLedgerAmount(int i) {
-    if (i < 0 || i >= m_itemLedgerRows.size()) return;
-    ItemLedgerRow& lr = m_itemLedgerRows[i];
-    if (!lr.amount->text().trimmed().isEmpty()) return;
-    const core::Ledger* l = ledgerByName(lr.ledger->text());
-    if (!l) return;
+void VoucherScreen::recalcAutoExtraLedgers() {
+    if (m_recalcGuard) { refreshTotals(); return; }
+    if (!isInvoiceType() || m_mode != InvoiceMode::ItemInvoice) { refreshTotals(); return; }
+    m_recalcGuard = true;
 
     core::Paise itemSubtotal = 0, autoCgst = 0, autoSgst = 0, autoIgst = 0;
     const core::Ledger* acct = ledgerByName(m_itemAccount->text());
@@ -971,39 +1058,83 @@ void VoucherScreen::autoFillExtraLedgerAmount(int i) {
         if (!core::parseRupees(r.amount->text(), &amt) || amt <= 0) continue;
         itemSubtotal += amt;
         const core::StockItem* item = stockItemByName(r.item->text());
-        const int effRateBp = (item && item->gstRateBp > 0) ? item->gstRateBp : (acct ? acct->gstRateBp : 0);
+        const int effRateBp = effectiveItemGstBp(item, acct);
         if (effRateBp > 0) {
             const core::GstAmounts g = core::gstOn(amt, effRateBp, interState());
             autoCgst += g.cgst; autoSgst += g.sgst; autoIgst += g.igst;
         }
     }
 
-    const QString kind = detectGstKind(l);
-    if (!kind.isEmpty()) {
-        core::Paise tax = 0;
-        if (kind == "CGST") tax = autoCgst;
-        else if (kind == "SGST") tax = autoSgst;
-        else if (kind == "IGST") tax = autoIgst;
-        if (tax == 0 && l->gstRateBp > 0 && itemSubtotal > 0)
-            tax = core::divRoundHalfUp(itemSubtotal * l->gstRateBp, 10000);
-        if (tax > 0) {
-            lr.amount->setText(core::formatRupees(tax));
-        } else {
-            showOk(tr("Enter %1 rate % (e.g. 2.5% or 9%) or tax amount.").arg(l->name));
-        }
-        return;
+    // Check any manually filled CGST / SGST row so the sibling mirrors it automatically
+    core::Paise manualCgst = 0, manualSgst = 0;
+    for (const ItemLedgerRow& lr : m_itemLedgerRows) {
+        const core::Ledger* l = ledgerByName(lr.ledger->text());
+        if (!l || lr.autoAmount) continue;
+        core::Paise v = 0;
+        if (!parseSignedRupeesOrPercent(lr.amount->text(), itemSubtotal, &v) || v <= 0) continue;
+        const QString k = detectGstKind(l);
+        if (k == "CGST" && manualCgst == 0) manualCgst = v;
+        else if (k == "SGST" && manualSgst == 0) manualSgst = v;
     }
 
-    if (isRoundOffLedger(l)) {
+    // Pass 1: auto-calculate GST ledger rows
+    for (ItemLedgerRow& lr : m_itemLedgerRows) {
+        if (!lr.autoAmount) continue;
+        const core::Ledger* l = ledgerByName(lr.ledger->text());
+        if (!l || isRoundOffLedger(l)) continue;
+        const QString kind = detectGstKind(l);
+        if (kind.isEmpty()) continue;
+
+        core::Paise tax = 0;
+        if (kind == "CGST") tax = (autoCgst > 0) ? autoCgst : manualSgst;
+        else if (kind == "SGST") tax = (autoSgst > 0) ? autoSgst : manualCgst;
+        else if (kind == "IGST") tax = autoIgst;
+        if (tax == 0 && itemSubtotal > 0) {
+            const int ledBp = (l->gstRateBp > 0) ? l->gstRateBp : extractPercentBpFromName(l->name);
+            if (ledBp > 0) tax = core::divRoundHalfUp(itemSubtotal * ledBp, 10000);
+        }
+        if (tax > 0) {
+            lr.amount->blockSignals(true);
+            lr.amount->setText(core::formatRupees(tax));
+            lr.amount->blockSignals(false);
+        }
+    }
+
+    // Pass 2: auto-calculate Round Off row(s)
+    for (int i = 0; i < m_itemLedgerRows.size(); ++i) {
+        ItemLedgerRow& lr = m_itemLedgerRows[i];
+        if (!lr.autoAmount) continue;
+        const core::Ledger* l = ledgerByName(lr.ledger->text());
+        if (!l || !isRoundOffLedger(l)) continue;
+
         core::Paise running = itemSubtotal;
-        for (int k = 0; k < i; ++k) {
+        for (int k = 0; k < m_itemLedgerRows.size(); ++k) {
+            if (k == i) continue;
+            const core::Ledger* kl = ledgerByName(m_itemLedgerRows[k].ledger->text());
+            if (isRoundOffLedger(kl)) continue;
             core::Paise v = 0;
             if (parseSignedRupeesOrPercent(m_itemLedgerRows[k].amount->text(), itemSubtotal, &v)) running += v;
         }
         const core::Paise rounded = ((running + (running >= 0 ? 50 : -50)) / 100) * 100;
         const core::Paise diff = rounded - running;
+        lr.amount->blockSignals(true);
         lr.amount->setText(core::formatRupees(diff));
-        refreshTotals();
+        lr.amount->blockSignals(false);
+    }
+
+    m_recalcGuard = false;
+    refreshTotals();
+}
+
+void VoucherScreen::autoFillExtraLedgerAmount(int i) {
+    if (i < 0 || i >= m_itemLedgerRows.size()) return;
+    ItemLedgerRow& lr = m_itemLedgerRows[i];
+    const core::Ledger* l = ledgerByName(lr.ledger->text());
+    if (!l) return;
+    if (lr.amount->text().trimmed().isEmpty()) lr.autoAmount = true;
+    recalcAutoExtraLedgers();
+    if (lr.amount->text().trimmed().isEmpty() && !detectGstKind(l).isEmpty()) {
+        showOk(tr("Enter %1 rate % (e.g. 2.5% or 9%) or tax amount.").arg(l->name));
     }
 }
 
@@ -1022,7 +1153,7 @@ void VoucherScreen::recalcItemRowAmount(int i) {
         r.amount->setText(core::formatRupees(amt));
         r.amount->blockSignals(false);
     }
-    refreshTotals();
+    recalcAutoExtraLedgers();
 }
 
 void VoucherScreen::updateCompleter(Row& r) {
@@ -1139,6 +1270,12 @@ bool VoucherScreen::eventFilter(QObject* w, QEvent* e) {
         if (auto* wid = qobject_cast<QWidget*>(w)) {
             m_lastFocus = wid;
             refreshSidePanel(wid);
+            if (wid->property(kRole).toInt() == RItemExtraAmount && wid->property(kRowIdx).isValid()) {
+                const int ridx = wid->property(kRowIdx).toInt();
+                if (ridx >= 0 && ridx < m_itemLedgerRows.size() && !m_itemLedgerRows[ridx].ledger->text().trimmed().isEmpty()) {
+                    if (resolveExtraLedger(ridx)) autoFillExtraLedgerAmount(ridx);
+                }
+            }
         }
         if (auto* le = qobject_cast<QLineEdit*>(w)) QTimer::singleShot(0, le, &QLineEdit::selectAll);
     } else if (e->type() == QEvent::ShortcutOverride) {
@@ -1600,46 +1737,145 @@ void VoucherScreen::editBillAllocations() {
 // ---------------------------------------------------------------- e-Invoice & e-Way Bill dialog
 void VoucherScreen::editEInvoiceDetails() {
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("e-Invoice & e-Way Bill Details (Ctrl+E)"));
-    dlg.setMinimumWidth(520);
-    auto* form = new QFormLayout(&dlg);
+    dlg.setWindowTitle(tr("e-Invoice & e-Way Bill Details (Ctrl+E) — india-compliance"));
+    dlg.setMinimumWidth(620);
+    auto* mv = new QVBoxLayout(&dlg);
+    auto* cols = new QHBoxLayout;
 
+    auto* leftForm = new QFormLayout;
     auto* posEdit   = new QLineEdit(m_placeOfSupply);
     posEdit->setPlaceholderText(tr("e.g. 19-West Bengal"));
     auto* irnEdit   = new QLineEdit(m_irn);
-    irnEdit->setPlaceholderText(tr("64-character IRN from NIC portal"));
+    irnEdit->setPlaceholderText(tr("64-char IRN from NIC IRP"));
     auto* ackNoEdit = new QLineEdit(m_ackNo);
     auto* ackDtEdit = new QLineEdit(m_ackDate.isValid() ? m_ackDate.toString("dd-MM-yyyy") : QString());
+    auto* einvStatCombo = new QComboBox;
+    einvStatCombo->addItems({"", "Generated", "Cancelled"});
+    einvStatCombo->setCurrentText(m_einvStatus);
     auto* ewbNoEdit = new QLineEdit(m_ewbNo);
     auto* ewbDtEdit = new QLineEdit(m_ewbDate.isValid() ? m_ewbDate.toString("dd-MM-yyyy") : QString());
+    auto* ewbValEdit = new QLineEdit(m_ewbValidUpto.isValid() ? m_ewbValidUpto.toString("dd-MM-yyyy") : QString());
+    auto* ewbStatCombo = new QComboBox;
+    ewbStatCombo->addItems({"", "Generated", "Extended", "Cancelled"});
+    ewbStatCombo->setCurrentText(m_ewbStatus);
+    auto* rcmChk = new QCheckBox(tr("Reverse Charge (RCM) Applicable"));
+    rcmChk->setChecked(m_isReverseCharge);
+    auto* itcCombo = new QComboBox;
+    itcCombo->addItems({"Eligible", "Ineligible 17(5)", "PoS Restricted"});
+    itcCombo->setCurrentText(m_itcEligibility);
+
+    leftForm->addRow(tr("Place of Supply"), posEdit);
+    leftForm->addRow(tr("IRN"), irnEdit);
+    leftForm->addRow(tr("IRN Status"), einvStatCombo);
+    leftForm->addRow(tr("Ack No."), ackNoEdit);
+    leftForm->addRow(tr("Ack Date"), ackDtEdit);
+    leftForm->addRow(tr("e-Way Bill No."), ewbNoEdit);
+    leftForm->addRow(tr("EWB Status"), ewbStatCombo);
+    leftForm->addRow(tr("EWB Date"), ewbDtEdit);
+    leftForm->addRow(tr("EWB Valid Upto"), ewbValEdit);
+    leftForm->addRow(tr("ITC Eligibility"), itcCombo);
+    leftForm->addRow(QString(), rcmChk);
+
+    auto* rightForm = new QFormLayout;
+    auto* subSupCombo = new QComboBox;
+    subSupCombo->addItem(tr("1 - Supply"), 1);
+    subSupCombo->addItem(tr("2 - Import"), 2);
+    subSupCombo->addItem(tr("3 - Export"), 3);
+    subSupCombo->addItem(tr("4 - Job Work"), 4);
+    subSupCombo->addItem(tr("5 - For Own Use"), 5);
+    subSupCombo->addItem(tr("6 - Job Work Returns"), 6);
+    subSupCombo->addItem(tr("7 - Sales Return"), 7);
+    subSupCombo->addItem(tr("8 - Others"), 8);
+    subSupCombo->addItem(tr("9 - SKD / CKD"), 9);
+    subSupCombo->addItem(tr("12 - Exhibition / Fairs"), 12);
+    const int ssIdx = subSupCombo->findData(m_subSupplyType);
+    if (ssIdx >= 0) subSupCombo->setCurrentIndex(ssIdx);
+
+    auto* modeCombo = new QComboBox;
+    modeCombo->addItem(tr("1 - Road"), QStringLiteral("1"));
+    modeCombo->addItem(tr("2 - Rail"), QStringLiteral("2"));
+    modeCombo->addItem(tr("3 - Air"), QStringLiteral("3"));
+    modeCombo->addItem(tr("4 - Ship"), QStringLiteral("4"));
+    const int tmIdx = modeCombo->findData(m_transMode);
+    if (tmIdx >= 0) modeCombo->setCurrentIndex(tmIdx);
+
+    auto* vehTypeCombo = new QComboBox;
+    vehTypeCombo->addItem(tr("R - Regular"), QStringLiteral("R"));
+    vehTypeCombo->addItem(tr("O - Over Dimensional Cargo (ODC)"), QStringLiteral("O"));
+    const int vtIdx = vehTypeCombo->findData(m_vehicleType);
+    if (vtIdx >= 0) vehTypeCombo->setCurrentIndex(vtIdx);
+
     auto* vehEdit   = new QLineEdit(m_vehicleNo);
     vehEdit->setPlaceholderText(tr("e.g. WB02AB1234"));
+    auto* trnIdEdit = new QLineEdit(m_transporterId);
+    trnIdEdit->setPlaceholderText(tr("15-char Transporter GSTIN / ID"));
     auto* trnEdit   = new QLineEdit(m_transporter);
+    auto* docNoEdit = new QLineEdit(m_transDocNo);
+    auto* docDtEdit = new QLineEdit(m_transDocDate.isValid() ? m_transDocDate.toString("dd-MM-yyyy") : QString());
     auto* distEdit  = new QLineEdit(m_distanceKm > 0 ? QString::number(m_distanceKm) : QString());
+    auto* fPinEdit  = new QLineEdit(m_fromPincode.isEmpty() ? m_session->profile().pincode : m_fromPincode);
+    fPinEdit->setMaxLength(6);
+    auto* tPinEdit  = new QLineEdit(m_toPincode);
+    tPinEdit->setMaxLength(6);
 
-    form->addRow(tr("Place of Supply"), posEdit);
-    form->addRow(tr("IRN"), irnEdit);
-    form->addRow(tr("Ack No."), ackNoEdit);
-    form->addRow(tr("Ack Date (dd-MM-yyyy)"), ackDtEdit);
-    form->addRow(tr("e-Way Bill No."), ewbNoEdit);
-    form->addRow(tr("e-Way Bill Date"), ewbDtEdit);
-    form->addRow(tr("Vehicle No."), vehEdit);
-    form->addRow(tr("Transporter Name"), trnEdit);
-    form->addRow(tr("Distance (km)"), distEdit);
+    rightForm->addRow(tr("Sub-Supply Type"), subSupCombo);
+    rightForm->addRow(tr("Transport Mode"), modeCombo);
+    rightForm->addRow(tr("Vehicle Type"), vehTypeCombo);
+    rightForm->addRow(tr("Vehicle No."), vehEdit);
+    rightForm->addRow(tr("Transporter ID"), trnIdEdit);
+    rightForm->addRow(tr("Transporter Name"), trnEdit);
+    rightForm->addRow(tr("LR / RR / BL No."), docNoEdit);
+    rightForm->addRow(tr("LR / Doc Date"), docDtEdit);
+    rightForm->addRow(tr("Distance (km)"), distEdit);
+    rightForm->addRow(tr("From Pincode"), fPinEdit);
+    rightForm->addRow(tr("To Pincode"), tPinEdit);
+
+    cols->addLayout(leftForm, 1);
+    cols->addSpacing(16);
+    cols->addLayout(rightForm, 1);
+    mv->addLayout(cols);
 
     auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     if (m_editing || m_hasLastSaved) {
-        auto* invJsonBtn = btns->addButton(tr("Export e-Invoice JSON"), QDialogButtonBox::ActionRole);
-        auto* ewbJsonBtn = btns->addButton(tr("Export e-Way Bill JSON"), QDialogButtonBox::ActionRole);
-        auto* onlineBtn  = btns->addButton(tr("Upload Online (IRN/EWB)"), QDialogButtonBox::ActionRole);
-        auto exportOne = [&](bool ewb) {
+        auto* valBtn     = btns->addButton(tr("Validate Pre-flight"), QDialogButtonBox::ActionRole);
+        auto* invJsonBtn = btns->addButton(tr("e-Inv JSON"), QDialogButtonBox::ActionRole);
+        auto* ewbJsonBtn = btns->addButton(tr("EWB JSON"), QDialogButtonBox::ActionRole);
+        auto* printEwbBtn= btns->addButton(tr("Print EWB PDF"), QDialogButtonBox::ActionRole);
+        auto* onlineBtn  = btns->addButton(tr("Portal / API..."), QDialogButtonBox::ActionRole);
+
+        auto buildSrc = [&]() {
             core::Voucher src = m_lastSaved;
             src.placeOfSupply = posEdit->text().trimmed();
             src.vehicleNo = vehEdit->text().trimmed().toUpper();
             src.transporter = trnEdit->text().trimmed();
+            src.transporterId = trnIdEdit->text().trimmed().toUpper();
+            src.transDocNo = docNoEdit->text().trimmed();
+            core::parseVoucherDate(docDtEdit->text(), m_curDate, &src.transDocDate);
             src.distanceKm = distEdit->text().trimmed().toInt();
+            src.subSupplyType = subSupCombo->currentData().toInt();
+            src.transMode = modeCombo->currentData().toString();
+            src.vehicleType = vehTypeCombo->currentData().toString();
+            src.fromPincode = fPinEdit->text().trimmed();
+            src.toPincode = tPinEdit->text().trimmed();
+            src.isReverseCharge = rcmChk->isChecked();
+            src.itcEligibility = itcCombo->currentText();
+            src.irn = irnEdit->text().trimmed();
+            src.ewbNo = ewbNoEdit->text().trimmed();
+            return src;
+        };
+
+        QDialog* dlgPtr = &dlg;
+        connect(valBtn, &QPushButton::clicked, dlgPtr, [this, dlgPtr, buildSrc] {
+            const core::Voucher src = buildSrc();
+            QStringList errs = core::validateEInvoice(m_booksSnapshot, m_session->manifest().companyName, m_session->profile(), src);
+            errs += core::validateEwayBill(m_booksSnapshot, m_session->manifest().companyName, m_session->profile(), src);
+            if (errs.isEmpty()) QMessageBox::information(dlgPtr, tr("Validation Passed"), tr("Ready for NIC e-Invoice (IRN) & e-Way Bill generation."));
+            else QMessageBox::warning(dlgPtr, tr("Pre-flight Validation Warnings"), errs.join("\n• "));
+        });
+        auto exportOne = [this, dlgPtr, buildSrc](bool ewb) {
+            const core::Voucher src = buildSrc();
             const QString def = QString("%1_%2_%3.json").arg(ewb ? "EWB" : "eInvoice", src.type).arg(src.number);
-            const QString path = QFileDialog::getSaveFileName(&dlg, tr("Save JSON for Portal Upload"), def, tr("JSON (*.json)"));
+            const QString path = QFileDialog::getSaveFileName(dlgPtr, tr("Save JSON for Portal Upload"), def, tr("JSON (*.json)"));
             if (path.isEmpty()) return;
             const QByteArray json = ewb
                 ? core::exportEwayBillJson(m_booksSnapshot, m_session->manifest().companyName, m_session->profile(), src)
@@ -1647,25 +1883,30 @@ void VoucherScreen::editEInvoiceDetails() {
             QFile f(path);
             if (f.open(QIODevice::WriteOnly)) {
                 f.write(json);
-                QMessageBox::information(&dlg, tr("Export JSON"), tr("Saved:\n%1").arg(path));
+                QMessageBox::information(dlgPtr, tr("Export JSON"), tr("Saved:\n%1").arg(path));
             }
         };
-        connect(invJsonBtn, &QPushButton::clicked, &dlg, [=] { exportOne(false); });
-        connect(ewbJsonBtn, &QPushButton::clicked, &dlg, [=] { exportOne(true); });
-        connect(onlineBtn,  &QPushButton::clicked, &dlg, [this, &dlg, irnEdit, ackNoEdit, ewbNoEdit] {
-            GstOnlineDialog odlg(m_session, GstOnlineDialog::Target::EInvoice, m_lastSaved.id, &dlg);
+        connect(invJsonBtn,  &QPushButton::clicked, dlgPtr, [exportOne] { exportOne(false); });
+        connect(ewbJsonBtn,  &QPushButton::clicked, dlgPtr, [exportOne] { exportOne(true); });
+        connect(printEwbBtn, &QPushButton::clicked, dlgPtr, [this, dlgPtr, buildSrc] { printEwayBillPdf(dlgPtr, m_session, buildSrc()); });
+        connect(onlineBtn,   &QPushButton::clicked, dlgPtr, [this, dlgPtr, irnEdit, ackNoEdit, ewbNoEdit, einvStatCombo, ewbStatCombo, ewbValEdit] {
+            GstOnlineDialog odlg(m_session, GstOnlineDialog::Target::EInvoice, m_lastSaved.id, dlgPtr);
             odlg.exec();
             for (const core::Voucher& v : m_session->vouchers().findByDateRange(m_lastSaved.date, m_lastSaved.date)) {
                 if (v.id == m_lastSaved.id) {
                     if (!v.irn.isEmpty()) irnEdit->setText(v.irn);
                     if (!v.ackNo.isEmpty()) ackNoEdit->setText(v.ackNo);
                     if (!v.ewbNo.isEmpty()) ewbNoEdit->setText(v.ewbNo);
+                    if (!v.einvStatus.isEmpty()) einvStatCombo->setCurrentText(v.einvStatus);
+                    if (!v.ewbStatus.isEmpty()) ewbStatCombo->setCurrentText(v.ewbStatus);
+                    if (v.ewbValidUpto.isValid()) ewbValEdit->setText(v.ewbValidUpto.toString("dd-MM-yyyy"));
+                    m_signedQrCode = v.signedQrCode;
                     break;
                 }
             }
         });
     }
-    form->addRow(btns);
+    mv->addWidget(btns);
     connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return;
@@ -1673,15 +1914,30 @@ void VoucherScreen::editEInvoiceDetails() {
     m_placeOfSupply = posEdit->text().trimmed();
     m_irn = irnEdit->text().trimmed();
     m_ackNo = ackNoEdit->text().trimmed();
+    m_einvStatus = einvStatCombo->currentText();
     m_ewbNo = ewbNoEdit->text().trimmed();
+    m_ewbStatus = ewbStatCombo->currentText();
     m_vehicleNo = vehEdit->text().trimmed().toUpper();
+    m_transporterId = trnIdEdit->text().trimmed().toUpper();
     m_transporter = trnEdit->text().trimmed();
+    m_transDocNo = docNoEdit->text().trimmed();
+    m_subSupplyType = subSupCombo->currentData().toInt();
+    m_transMode = modeCombo->currentData().toString();
+    m_vehicleType = vehTypeCombo->currentData().toString();
+    m_fromPincode = fPinEdit->text().trimmed();
+    m_toPincode = tPinEdit->text().trimmed();
+    m_isReverseCharge = rcmChk->isChecked();
+    m_itcEligibility = itcCombo->currentText();
     m_distanceKm = qMax(0, distEdit->text().trimmed().toInt());
     if (!ackDtEdit->text().trimmed().isEmpty()) core::parseVoucherDate(ackDtEdit->text(), m_curDate, &m_ackDate);
     else m_ackDate = QDate();
     if (!ewbDtEdit->text().trimmed().isEmpty()) core::parseVoucherDate(ewbDtEdit->text(), m_curDate, &m_ewbDate);
     else m_ewbDate = QDate();
-    showOk(tr("e-Invoice / e-Way Bill details updated."));
+    if (!ewbValEdit->text().trimmed().isEmpty()) core::parseVoucherDate(ewbValEdit->text(), m_curDate, &m_ewbValidUpto);
+    else m_ewbValidUpto = QDate();
+    if (!docDtEdit->text().trimmed().isEmpty()) core::parseVoucherDate(docDtEdit->text(), m_curDate, &m_transDocDate);
+    else m_transDocDate = QDate();
+    showOk(tr("e-Invoice / e-Way Bill compliance details updated."));
 }
 
 void VoucherScreen::editGodownBatchOrCost() {
@@ -1844,6 +2100,21 @@ void VoucherScreen::accept() {
         v.vehicleNo = m_vehicleNo;
         v.transporter = m_transporter;
         v.distanceKm = m_distanceKm;
+        v.subSupplyType = m_subSupplyType;
+        v.transMode = m_transMode;
+        v.vehicleType = m_vehicleType;
+        v.transporterId = m_transporterId;
+        v.transDocNo = m_transDocNo;
+        v.transDocDate = m_transDocDate;
+        v.ewbValidUpto = m_ewbValidUpto;
+        v.fromPincode = m_fromPincode;
+        v.toPincode = m_toPincode;
+        v.signedQrCode = m_signedQrCode;
+        v.einvStatus = m_einvStatus;
+        v.ewbStatus = m_ewbStatus;
+        v.isReverseCharge = m_isReverseCharge;
+        v.itcEligibility = m_itcEligibility;
+        v.itcClaimPeriod = m_itcClaimPeriod;
     }
 
     if (usesItemGrid()) {
@@ -2173,7 +2444,7 @@ VoucherScreen::Invoice VoucherScreen::computeItemInvoice(bool strict) const {
         inv.total += amt;
 
         if (m_autoGst && isInvoiceType()) {
-            const int effRateBp = (item->gstRateBp > 0) ? item->gstRateBp : (acct ? acct->gstRateBp : 0);
+            const int effRateBp = effectiveItemGstBp(item, acct);
             if (effRateBp > 0) {
                 const core::GstAmounts g = core::gstOn(amt, effRateBp, interState());
                 autoCgst += g.cgst; autoSgst += g.sgst; autoIgst += g.igst;

@@ -203,6 +203,34 @@ TallyImportResult importTallyXml(storage::CompanySession& session, const QByteAr
             else if (tag == "RATEOFTAXCALCULATION") {
                 int bp = 0;
                 if (parseRatePercent(readTextAndSkip(xml), &bp)) l.gstRateBp = bp;
+            } else if (tag == "GSTDETAILS.LIST") {
+                int igstBp = 0, halfBp = 0;
+                while (xml.readNextStartElement()) {
+                    const QString gt = xml.name().toString().toUpper();
+                    if (gt == "STATEWISEDETAILS.LIST") {
+                        while (xml.readNextStartElement()) {
+                            if (xml.name().toString().toUpper() == "RATEDETAILS.LIST") {
+                                QString duty; int rateBp = 0;
+                                while (xml.readNextStartElement()) {
+                                    const QString rt = xml.name().toString().toUpper();
+                                    if (rt == "GSTRATEDUTYHEAD") duty = readTextAndSkip(xml);
+                                    else if (rt == "GSTRATE") parseRatePercent(readTextAndSkip(xml), &rateBp);
+                                    else xml.skipCurrentElement();
+                                }
+                                if (rateBp > 0) {
+                                    if (duty.contains("Integrated", Qt::CaseInsensitive) || duty.contains("IGST", Qt::CaseInsensitive))
+                                        igstBp = rateBp;
+                                    else if (duty.contains("Central", Qt::CaseInsensitive) || duty.contains("State", Qt::CaseInsensitive))
+                                        halfBp = rateBp;
+                                }
+                            } else xml.skipCurrentElement();
+                        }
+                    } else xml.skipCurrentElement();
+                }
+                if (l.gstRateBp == 0) {
+                    if (igstBp > 0) l.gstRateBp = igstBp;
+                    else if (halfBp > 0) l.gstRateBp = halfBp * 2;
+                }
             } else xml.skipCurrentElement();
         }
         if (!l.name.isEmpty()) ledgers.push_back(l);
@@ -244,6 +272,7 @@ TallyImportResult importTallyXml(storage::CompanySession& session, const QByteAr
             else if (tag == "OPENINGBALANCE") parseTallyQty(readTextAndSkip(xml), &it.openingQtyMilli, nullptr);
             else if (tag == "OPENINGRATE") parseTallyRate(readTextAndSkip(xml), &it.openingRate);
             else if (tag == "GSTDETAILS.LIST") {
+                int igstBp = 0, halfBp = 0;
                 while (xml.readNextStartElement()) {
                     const QString gt = xml.name().toString().toUpper();
                     if (gt == "HSNCODE" && it.hsn.isEmpty()) it.hsn = readTextAndSkip(xml);
@@ -257,11 +286,19 @@ TallyImportResult importTallyXml(storage::CompanySession& session, const QByteAr
                                     else if (rt == "GSTRATE") parseRatePercent(readTextAndSkip(xml), &rateBp);
                                     else xml.skipCurrentElement();
                                 }
-                                if (duty.contains("Integrated", Qt::CaseInsensitive) && rateBp > 0) it.gstRateBp = rateBp;
+                                if (rateBp > 0) {
+                                    if (duty.contains("Integrated", Qt::CaseInsensitive) || duty.contains("IGST", Qt::CaseInsensitive))
+                                        igstBp = rateBp;
+                                    else if (duty.contains("Central", Qt::CaseInsensitive) || duty.contains("State", Qt::CaseInsensitive) ||
+                                             duty.contains("CGST", Qt::CaseInsensitive) || duty.contains("SGST", Qt::CaseInsensitive))
+                                        halfBp = rateBp;
+                                }
                             } else xml.skipCurrentElement();
                         }
                     } else xml.skipCurrentElement();
                 }
+                if (igstBp > 0) it.gstRateBp = igstBp;
+                else if (halfBp > 0) it.gstRateBp = halfBp * 2;
             } else xml.skipCurrentElement();
         }
         if (!it.name.isEmpty()) stockItems.push_back(it);
@@ -423,7 +460,14 @@ TallyImportResult importTallyXml(storage::CompanySession& session, const QByteAr
     for (const StockItem& it : session.stockItems().list()) itemByName.insert(it.name.toLower(), it);
 
     for (const ParsedStockItem& pit : stockItems) {
-        if (itemByName.contains(pit.name.toLower())) continue;
+        if (itemByName.contains(pit.name.toLower())) {
+            StockItem existing = itemByName.value(pit.name.toLower());
+            bool changed = false;
+            if (existing.gstRateBp == 0 && pit.gstRateBp > 0) { existing.gstRateBp = pit.gstRateBp; changed = true; }
+            if (existing.hsn.isEmpty() && !pit.hsn.isEmpty()) { existing.hsn = pit.hsn; changed = true; }
+            if (changed) { QString uerr; session.stockItems().save(existing, &uerr); }
+            continue;
+        }
         const QString unitId = ensureUnit(pit.unitSymbol, pit.unitSymbol, 2);
         const QString grpId = stkGrpByName.value(pit.parent.toLower(), QStringLiteral("stkgrp.primary"));
         StockItem it{QString(), pit.name, grpId, unitId, pit.hsn, pit.gstRateBp, pit.openingQtyMilli, pit.openingRate};
@@ -438,7 +482,24 @@ TallyImportResult importTallyXml(storage::CompanySession& session, const QByteAr
     for (const Ledger& l : session.ledgers().list()) ledgerByName.insert(l.name.toLower(), l);
 
     for (const ParsedLedger& pl : ledgers) {
-        if (ledgerByName.contains(pl.name.toLower())) continue;
+        if (ledgerByName.contains(pl.name.toLower())) {
+            Ledger existing = ledgerByName.value(pl.name.toLower());
+            bool changed = false;
+            if (existing.gstRateBp == 0 && pl.gstRateBp > 0) { existing.gstRateBp = pl.gstRateBp; changed = true; }
+            if (existing.groupId == "grp.taxes" && existing.taxKind.isEmpty()) {
+                const QString dh = pl.taxDutyHead.toLower();
+                QString cn = pl.name; cn.remove(' ');
+                if (dh.contains("central") || cn.contains("CGST", Qt::CaseInsensitive)) existing.taxKind = "CGST";
+                else if (dh.contains("state") || cn.contains("SGST", Qt::CaseInsensitive)) existing.taxKind = "SGST";
+                else if (dh.contains("integrated") || cn.contains("IGST", Qt::CaseInsensitive)) existing.taxKind = "IGST";
+                if (!existing.taxKind.isEmpty()) {
+                    if (existing.taxDir.isEmpty()) existing.taxDir = pl.name.contains("Input", Qt::CaseInsensitive) ? "Input" : "Output";
+                    changed = true;
+                }
+            }
+            if (changed) { QString uerr; session.ledgers().save(existing, &uerr); }
+            continue;
+        }
         Ledger l;
         l.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         l.name = pl.name;

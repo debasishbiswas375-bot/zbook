@@ -197,6 +197,23 @@ const Step kSteps[] = {
             UNIQUE(employee_id, month_ym)
         );
     )"},
+    {5, R"(
+        ALTER TABLE vouchers ADD COLUMN sub_supply_type  INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE vouchers ADD COLUMN trans_mode       TEXT    NOT NULL DEFAULT '1';
+        ALTER TABLE vouchers ADD COLUMN vehicle_type     TEXT    NOT NULL DEFAULT 'R';
+        ALTER TABLE vouchers ADD COLUMN transporter_id   TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN trans_doc_no     TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN trans_doc_date   TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN ewb_valid_upto   TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN from_pincode     TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN to_pincode       TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN signed_qr_code   TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN einv_status      TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN ewb_status       TEXT    NOT NULL DEFAULT '';
+        ALTER TABLE vouchers ADD COLUMN is_reverse_charge INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE vouchers ADD COLUMN itc_eligibility  TEXT    NOT NULL DEFAULT 'Eligible';
+        ALTER TABLE vouchers ADD COLUMN itc_claim_period TEXT    NOT NULL DEFAULT '';
+    )"},
 };
 }
 

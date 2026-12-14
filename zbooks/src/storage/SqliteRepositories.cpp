@@ -507,8 +507,12 @@ bool SqliteVoucherRepository::save(core::Voucher& v, QString* err) {
             v.number = n.int64(0);
         }
         Stmt head(*db, "INSERT INTO vouchers(id,type,number,date,narration,supply_type,ref_no,ref_date,bank_date,"
-                       "place_of_supply,irn,ack_no,ack_date,ewb_no,ewb_date,vehicle_no,transporter,distance_km) "
-                       "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)");
+                       "place_of_supply,irn,ack_no,ack_date,ewb_no,ewb_date,vehicle_no,transporter,distance_km,"
+                       "sub_supply_type,trans_mode,vehicle_type,transporter_id,trans_doc_no,trans_doc_date,"
+                       "ewb_valid_upto,from_pincode,to_pincode,signed_qr_code,einv_status,ewb_status,"
+                       "is_reverse_charge,itc_eligibility,itc_claim_period) "
+                       "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,"
+                       "?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33)");
         head.bind(1, v.id).bind(2, v.type).bind(3, v.number)
             .bind(4, v.date.toString(Qt::ISODate)).bind(5, v.narration)
             .bind(6, v.supplyType).bind(7, v.refNo.trimmed())
@@ -519,7 +523,22 @@ bool SqliteVoucherRepository::save(core::Voucher& v, QString* err) {
             .bind(14, v.ewbNo.trimmed())
             .bind(15, v.ewbDate.isValid() ? v.ewbDate.toString(Qt::ISODate) : QString())
             .bind(16, v.vehicleNo.trimmed().toUpper()).bind(17, v.transporter.trimmed())
-            .bind(18, qint64(v.distanceKm));
+            .bind(18, qint64(v.distanceKm))
+            .bind(19, qint64(v.subSupplyType))
+            .bind(20, v.transMode.isEmpty() ? QStringLiteral("1") : v.transMode)
+            .bind(21, v.vehicleType.isEmpty() ? QStringLiteral("R") : v.vehicleType)
+            .bind(22, v.transporterId.trimmed().toUpper())
+            .bind(23, v.transDocNo.trimmed())
+            .bind(24, v.transDocDate.isValid() ? v.transDocDate.toString(Qt::ISODate) : QString())
+            .bind(25, v.ewbValidUpto.isValid() ? v.ewbValidUpto.toString(Qt::ISODate) : QString())
+            .bind(26, v.fromPincode.trimmed())
+            .bind(27, v.toPincode.trimmed())
+            .bind(28, v.signedQrCode.trimmed())
+            .bind(29, v.einvStatus.trimmed())
+            .bind(30, v.ewbStatus.trimmed())
+            .bind(31, qint64(v.isReverseCharge ? 1 : 0))
+            .bind(32, v.itcEligibility.isEmpty() ? QStringLiteral("Eligible") : v.itcEligibility)
+            .bind(33, v.itcClaimPeriod.trimmed());
         if (!head.run()) { if (e) *e = QStringLiteral("Could not save the voucher: ") + head.error(); return false; }
 
         return insertVoucherChildren(*db, v, e);
@@ -548,7 +567,11 @@ bool SqliteVoucherRepository::update(const core::Voucher& v, const QDate& origin
     return m_s.transact(*db, core::vouchersFileName(core::fyLabel(originalDate)), [&](QString* e) {
         Stmt head(*db, "UPDATE vouchers SET date=?2, narration=?3, supply_type=?4, ref_no=?5, ref_date=?6, bank_date=?7,"
                        " place_of_supply=?8, irn=?9, ack_no=?10, ack_date=?11, ewb_no=?12, ewb_date=?13,"
-                       " vehicle_no=?14, transporter=?15, distance_km=?16 WHERE id=?1");
+                       " vehicle_no=?14, transporter=?15, distance_km=?16, sub_supply_type=?17, trans_mode=?18,"
+                       " vehicle_type=?19, transporter_id=?20, trans_doc_no=?21, trans_doc_date=?22,"
+                       " ewb_valid_upto=?23, from_pincode=?24, to_pincode=?25, signed_qr_code=?26,"
+                       " einv_status=?27, ewb_status=?28, is_reverse_charge=?29, itc_eligibility=?30,"
+                       " itc_claim_period=?31 WHERE id=?1");
         head.bind(1, v.id).bind(2, v.date.toString(Qt::ISODate)).bind(3, v.narration)
             .bind(4, v.supplyType).bind(5, v.refNo.trimmed())
             .bind(6, v.refDate.isValid() ? v.refDate.toString(Qt::ISODate) : QString())
@@ -558,7 +581,22 @@ bool SqliteVoucherRepository::update(const core::Voucher& v, const QDate& origin
             .bind(12, v.ewbNo.trimmed())
             .bind(13, v.ewbDate.isValid() ? v.ewbDate.toString(Qt::ISODate) : QString())
             .bind(14, v.vehicleNo.trimmed().toUpper()).bind(15, v.transporter.trimmed())
-            .bind(16, qint64(v.distanceKm));
+            .bind(16, qint64(v.distanceKm))
+            .bind(17, qint64(v.subSupplyType))
+            .bind(18, v.transMode.isEmpty() ? QStringLiteral("1") : v.transMode)
+            .bind(19, v.vehicleType.isEmpty() ? QStringLiteral("R") : v.vehicleType)
+            .bind(20, v.transporterId.trimmed().toUpper())
+            .bind(21, v.transDocNo.trimmed())
+            .bind(22, v.transDocDate.isValid() ? v.transDocDate.toString(Qt::ISODate) : QString())
+            .bind(23, v.ewbValidUpto.isValid() ? v.ewbValidUpto.toString(Qt::ISODate) : QString())
+            .bind(24, v.fromPincode.trimmed())
+            .bind(25, v.toPincode.trimmed())
+            .bind(26, v.signedQrCode.trimmed())
+            .bind(27, v.einvStatus.trimmed())
+            .bind(28, v.ewbStatus.trimmed())
+            .bind(29, qint64(v.isReverseCharge ? 1 : 0))
+            .bind(30, v.itcEligibility.isEmpty() ? QStringLiteral("Eligible") : v.itcEligibility)
+            .bind(31, v.itcClaimPeriod.trimmed());
         if (!head.run()) { if (e) *e = head.error(); return false; }
 
         for (const char* tbl : {"entries", "inventory_entries", "bill_allocs", "cost_allocs"}) {
@@ -625,7 +663,10 @@ QVector<core::Voucher> SqliteVoucherRepository::findByDateRange(const QDate& fro
         Db* db = m_s.voucherDb(QDate(fy, 4, 1), false, nullptr);
         if (!db) continue;
         Stmt st(*db, "SELECT id,type,number,date,narration,supply_type,ref_no,ref_date,bank_date,"
-                     "place_of_supply,irn,ack_no,ack_date,ewb_no,ewb_date,vehicle_no,transporter,distance_km "
+                     "place_of_supply,irn,ack_no,ack_date,ewb_no,ewb_date,vehicle_no,transporter,distance_km,"
+                     "sub_supply_type,trans_mode,vehicle_type,transporter_id,trans_doc_no,trans_doc_date,"
+                     "ewb_valid_upto,from_pincode,to_pincode,signed_qr_code,einv_status,ewb_status,"
+                     "is_reverse_charge,itc_eligibility,itc_claim_period "
                      "FROM vouchers WHERE date>=?1 AND date<=?2 ORDER BY date,rowid");
         st.bind(1, from.toString(Qt::ISODate)).bind(2, to.toString(Qt::ISODate));
         while (st.step()) {
@@ -648,6 +689,21 @@ QVector<core::Voucher> SqliteVoucherRepository::findByDateRange(const QDate& fro
             v.vehicleNo = st.text(15);
             v.transporter = st.text(16);
             v.distanceKm = int(st.int64(17));
+            v.subSupplyType = int(st.int64(18));
+            v.transMode = st.text(19).isEmpty() ? QStringLiteral("1") : st.text(19);
+            v.vehicleType = st.text(20).isEmpty() ? QStringLiteral("R") : st.text(20);
+            v.transporterId = st.text(21);
+            v.transDocNo = st.text(22);
+            v.transDocDate = QDate::fromString(st.text(23), Qt::ISODate);
+            v.ewbValidUpto = QDate::fromString(st.text(24), Qt::ISODate);
+            v.fromPincode = st.text(25);
+            v.toPincode = st.text(26);
+            v.signedQrCode = st.text(27);
+            v.einvStatus = st.text(28);
+            v.ewbStatus = st.text(29);
+            v.isReverseCharge = st.int64(30) != 0;
+            v.itcEligibility = st.text(31).isEmpty() ? QStringLiteral("Eligible") : st.text(31);
+            v.itcClaimPeriod = st.text(32);
 
             Stmt en(*db, "SELECT ledger_id,amount_paise,is_debit FROM entries WHERE voucher_id=?1 ORDER BY line_no");
             en.bind(1, v.id);

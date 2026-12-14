@@ -17,11 +17,18 @@ struct CompanyProfile {
     QString gstin;
     QString stateName;
     QString address;
+    QString pincode;
     // GSP / IRP Online Upload API configuration (encrypted inside company_settings)
     QString gspAuthUrl;
     QString gspEinvoiceUrl;
+    QString gspEinvCancelUrl;
     QString gspEwbUrl;
+    QString gspEwbByIrnUrl;
+    QString gspEwbVehUrl;
+    QString gspEwbExtUrl;
+    QString gspEwbCancelUrl;
     QString gspGstr1Url;
+    QString gspGstr2Url;
     QString gspGstr3bUrl;
     QString gspClientId;
     QString gspClientSecret;
@@ -173,6 +180,22 @@ struct Voucher {
     QString vehicleNo;
     QString transporter;
     int     distanceKm = 0;
+    // --- Extended india-compliance e-Invoice / e-Way Bill / ITC fields ---
+    int     subSupplyType = 1;                  // 1=Supply, 2=Import, 3=Export, 4=Job Work, ...
+    QString transMode = QStringLiteral("1");    // "1"=Road, "2"=Rail, "3"=Air, "4"=Ship, "5"=In Transit
+    QString vehicleType = QStringLiteral("R");  // "R"=Regular, "O"=ODC
+    QString transporterId;                      // 15-char GSTIN / Transporter ID
+    QString transDocNo;                         // LR / RR / Airway / BL No.
+    QDate   transDocDate;
+    QDate   ewbValidUpto;
+    QString fromPincode;
+    QString toPincode;
+    QString signedQrCode;                       // SignedQRCode JWT / string from IRP
+    QString einvStatus;                         // "", "Generated", "Cancelled"
+    QString ewbStatus;                          // "", "Generated", "Cancelled", "Extended"
+    bool    isReverseCharge = false;
+    QString itcEligibility = QStringLiteral("Eligible"); // "Eligible", "Ineligible 17(5)", "PoS Restricted"
+    QString itcClaimPeriod;                     // "MMYYYY" or "Deferred"
     QVector<VoucherEntry> entries;
     QVector<InventoryEntry> items;
     QVector<BillAllocation> bills;

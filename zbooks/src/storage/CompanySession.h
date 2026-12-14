@@ -39,6 +39,8 @@ public:
     const QString& dir() const { return m_dir; }
     core::CompanyProfile profile();
     bool saveProfile(const core::CompanyProfile& p, QString* err);
+    QString setting(const QString& key);
+    bool setSetting(const QString& key, const QString& value, QString* err = nullptr);
 
     core::IGroupRepository&      groups();
     core::ILedgerRepository&     ledgers();

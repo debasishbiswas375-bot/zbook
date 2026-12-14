@@ -671,6 +671,34 @@ int main() {
             CHECK(core::saveTdlRegistry(regPath, {parsedTdl}, &err));
             const auto loadedTdls = core::loadTdlRegistry(regPath);
             CHECK(loadedTdls.size() == 1 && loadedTdls[0].menus.size() == 3);
+
+            // india-compliance ported checks: fuzzy GSTR-2A/2B matching, IMS export, e-Invoice & EWB validation/payloads
+            const QByteArray gstr2Fuzzy = QByteArrayLiteral(
+                "{\"data\":{\"b2b\":[{\"ctin\":\"29AABCU9603R1ZJ\",\"cfs\":\"Y\",\"inv\":[{\"inum\":\"FY26-27/PUR/001\",\"idt\":\"12-05-2026\",\"pos\":\"29\",\"rchrg\":\"N\",\"txval\":25000.40,\"cgst\":2250,\"sgst\":2250,\"igst\":0}]}]}}");
+            const auto recSug = core::reconcileGstr2Detailed(bExt, s->profile(), gstr2Fuzzy, core::RecoState{}, &rerr);
+            bool sawSuggested = false;
+            for (const auto& mr : recSug) {
+                if (mr.invNo == "PUR-01" && mr.status == "Suggested Match") sawSuggested = true;
+            }
+            CHECK(rerr.isEmpty() && sawSuggested);
+            CHECK(!core::exportImsActionJson(recSug, "29AABCU9603R1ZJ").isEmpty());
+
+            core::CompanyProfile eProf = s->profile();
+            eProf.gstin = "27AABCU9603R1ZN";
+            eProf.pincode = "400001";
+            CHECK(core::isValidPincodeForState("400001", "27"));
+            CHECK(!core::isValidPincodeForState("700001", "27"));
+            core::Voucher saCheck = sa;
+            saCheck.vehicleNo = "MH02AB1234";
+            saCheck.distanceKm = 25;
+            saCheck.fromPincode = "400001";
+            saCheck.toPincode = "400002";
+            CHECK(core::validateEInvoice(bExt, "Tally All Co", eProf, saCheck).isEmpty());
+            CHECK(core::validateEwayBill(bExt, "Tally All Co", eProf, saCheck).isEmpty());
+            CHECK(!core::exportEInvoiceJson(bExt, "Tally All Co", eProf, saCheck).isEmpty());
+            CHECK(!core::exportEwayBillJson(bExt, "Tally All Co", eProf, saCheck, true).isEmpty());
+            CHECK(!core::exportCancelIrnJson(saCheck, 2, "Test").isEmpty());
+            CHECK(!core::exportUpdateVehicleJson(saCheck, "MH02CD9999", 4, "Test", "Mumbai", "27").isEmpty());
         }
     }
 

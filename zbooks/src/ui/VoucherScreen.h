@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QPointer>
 #include <QVector>
 #include "core/Books.h"
@@ -61,6 +62,7 @@ private:
     struct ItemLedgerRow {
         QLineEdit* ledger = nullptr;
         QLineEdit* amount = nullptr;
+        bool autoAmount = true;
     };
     struct Invoice {
         QVector<core::VoucherEntry> entries;
@@ -109,8 +111,10 @@ private:
     int  addItemLedgerRow(const QString& ledgerName = {}, core::Paise amount = 0, bool hasAmount = false);
     void removeLastItemLedgerRow();
     bool resolveExtraLedger(int i);
+    void recalcAutoExtraLedgers();
     void autoFillExtraLedgerAmount(int i);
     void finishExtraLedgers();
+    int  effectiveItemGstBp(const core::StockItem* item, const core::Ledger* acct) const;
     void updateCompleter(Row& r);
     void updateItemCompleters();
     void updateHeader();
@@ -138,6 +142,9 @@ private:
     QVector<core::StockItem> m_stockItems;
     QVector<core::Unit> m_units;
     core::Books m_booksSnapshot;
+    QHash<QString, int> m_inferredItemGstBp;
+    QHash<QString, int> m_inferredAccountGstBp;
+    bool m_recalcGuard = false;
     QVector<Row> m_rows;
     QVector<ItemRow> m_itemRows;
     QVector<ItemLedgerRow> m_itemLedgerRows;
@@ -165,6 +172,14 @@ private:
     QString m_placeOfSupply, m_irn, m_ackNo, m_ewbNo, m_vehicleNo, m_transporter;
     QDate m_ackDate, m_ewbDate;
     int m_distanceKm = 0;
+    int m_subSupplyType = 1;
+    QString m_transMode = QStringLiteral("1");
+    QString m_vehicleType = QStringLiteral("R");
+    QString m_transporterId, m_transDocNo, m_fromPincode, m_toPincode;
+    QString m_signedQrCode, m_einvStatus, m_ewbStatus, m_itcClaimPeriod;
+    QString m_itcEligibility = QStringLiteral("Eligible");
+    QDate m_transDocDate, m_ewbValidUpto;
+    bool m_isReverseCharge = false;
 
     QLabel* m_badge = nullptr;
     QLabel* m_vchNoLabel = nullptr;

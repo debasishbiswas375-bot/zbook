@@ -220,10 +220,17 @@ core::CompanyProfile CompanySession::profile() {
         if (k == "gstin") p.gstin = v;
         else if (k == "state_name") p.stateName = v;
         else if (k == "address") p.address = v;
+        else if (k == "company_pincode") p.pincode = v;
         else if (k == "gsp_auth_url") p.gspAuthUrl = v;
         else if (k == "gsp_einv_url") p.gspEinvoiceUrl = v;
+        else if (k == "gsp_einv_cancel_url") p.gspEinvCancelUrl = v;
         else if (k == "gsp_ewb_url") p.gspEwbUrl = v;
+        else if (k == "gsp_ewb_irn_url") p.gspEwbByIrnUrl = v;
+        else if (k == "gsp_ewb_veh_url") p.gspEwbVehUrl = v;
+        else if (k == "gsp_ewb_ext_url") p.gspEwbExtUrl = v;
+        else if (k == "gsp_ewb_cancel_url") p.gspEwbCancelUrl = v;
         else if (k == "gsp_gstr1_url") p.gspGstr1Url = v;
+        else if (k == "gsp_gstr2_url") p.gspGstr2Url = v;
         else if (k == "gsp_gstr3b_url") p.gspGstr3bUrl = v;
         else if (k == "gsp_client_id") p.gspClientId = v;
         else if (k == "gsp_client_secret") p.gspClientSecret = v;
@@ -274,8 +281,13 @@ bool CompanySession::saveProfile(const core::CompanyProfile& p, QString* err) {
         };
         auto bstr = [](bool b) { return b ? QStringLiteral("1") : QStringLiteral("0"); };
         return put("gstin", p.gstin.toUpper()) && put("state_name", p.stateName) && put("address", p.address) &&
+               put("company_pincode", p.pincode) &&
                put("gsp_auth_url", p.gspAuthUrl) && put("gsp_einv_url", p.gspEinvoiceUrl) &&
-               put("gsp_ewb_url", p.gspEwbUrl) && put("gsp_gstr1_url", p.gspGstr1Url) &&
+               put("gsp_einv_cancel_url", p.gspEinvCancelUrl) &&
+               put("gsp_ewb_url", p.gspEwbUrl) && put("gsp_ewb_irn_url", p.gspEwbByIrnUrl) &&
+               put("gsp_ewb_veh_url", p.gspEwbVehUrl) && put("gsp_ewb_ext_url", p.gspEwbExtUrl) &&
+               put("gsp_ewb_cancel_url", p.gspEwbCancelUrl) &&
+               put("gsp_gstr1_url", p.gspGstr1Url) && put("gsp_gstr2_url", p.gspGstr2Url) &&
                put("gsp_gstr3b_url", p.gspGstr3bUrl) && put("gsp_client_id", p.gspClientId) &&
                put("gsp_client_secret", p.gspClientSecret) && put("gsp_username", p.gspUsername) &&
                put("gsp_password", p.gspPassword) &&
@@ -295,6 +307,22 @@ bool CompanySession::saveProfile(const core::CompanyProfile& p, QString* err) {
                put("f12_r_open", bstr(p.repShowOpening)) && put("f12_r_txns", bstr(p.repShowTxns)) &&
                put("f12_r_close", bstr(p.repShowClosing)) && put("f12_r_zero", bstr(p.repShowZero)) &&
                put("f12_r_scale", QString::number(p.repScale));
+    }, err);
+}
+
+QString CompanySession::setting(const QString& key) {
+    Stmt st(m_masters, "SELECT value FROM company_settings WHERE key=?1");
+    st.bind(1, key);
+    return st.step() ? st.text(0) : QString();
+}
+
+bool CompanySession::setSetting(const QString& key, const QString& value, QString* err) {
+    return transact(m_masters, QStringLiteral("masters.zdb"), [&](QString* e) {
+        Stmt st(m_masters, "INSERT INTO company_settings(key,value) VALUES(?1,?2) "
+                           "ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+        st.bind(1, key).bind(2, value);
+        if (!st.run()) { if (e) *e = st.error(); return false; }
+        return true;
     }, err);
 }
 

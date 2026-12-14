@@ -109,6 +109,9 @@ FeaturesDialog::FeaturesDialog(storage::CompanySession* session, QWidget* parent
     stateEdit->setPlaceholderText(tr("State name"));
     auto* addrEdit = new QLineEdit(prof.address);
     addrEdit->setPlaceholderText(tr("Registered office address"));
+    auto* pinEdit  = new QLineEdit(prof.pincode);
+    pinEdit->setPlaceholderText(tr("6-digit Pincode"));
+    pinEdit->setMaxLength(6);
     auto* cEinv = mkYesNo(prof.featEinvoice);
     auto* cEwb  = mkYesNo(prof.featEwb);
     auto* cTds  = mkYesNo(prof.featTds);
@@ -124,6 +127,7 @@ FeaturesDialog::FeaturesDialog(storage::CompanySession* session, QWidget* parent
     taxF->addRow(tr("GSTIN / UIN"),                        gstinEdit);
     taxF->addRow(tr("State"),                              stateEdit);
     taxF->addRow(tr("Address"),                            addrEdit);
+    taxF->addRow(tr("Pincode"),                            pinEdit);
     taxF->addRow(tr("e-Invoice applicable"),               cEinv);
     taxF->addRow(tr("e-Way Bill applicable"),              cEwb);
     taxF->addRow(tr("Enable Tax Deducted at Source (TDS)"),cTds);
@@ -177,6 +181,7 @@ FeaturesDialog::FeaturesDialog(storage::CompanySession* session, QWidget* parent
         np.gstin = g;
         np.stateName = stateEdit->text().trimmed();
         np.address = addrEdit->text().trimmed();
+        np.pincode = pinEdit->text().trimmed();
         np.featAccounts = isYes(cAcc);
         np.featBillWise = isYes(cBill);
         np.featCostCentres = isYes(cCost);
