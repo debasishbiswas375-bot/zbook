@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <algorithm>
 #include "core/FinancialYear.h"
+#include "core/GstExport.h"
 #include "core/Money.h"
 #include "core/Reports.h"
 #include "core/Tax.h"
