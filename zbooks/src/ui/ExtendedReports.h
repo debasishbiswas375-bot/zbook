@@ -1,5 +1,7 @@
 #pragma once
+#include <QByteArray>
 #include <QHash>
+#include "core/ExtendedCoreReports.h"
 #include "core/Models.h"
 #include "ui/ReportScreen.h"
 
