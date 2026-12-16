@@ -6,171 +6,173 @@ namespace theme {
 
 static const char* kStyle = R"(
 QMainWindow, #root { background: #ffffff; }
-QLabel { color: #162b40; }
+QLabel { color: #1b1535; }
 
-/* ---- TallyPrime GOLD Top Application Bar ---- */
-#topBar { background: #233c59; border-bottom: 1px solid #182b40; }
+/* ---- Top bar ---- */
+#topBar { background: #2a1f4d; border-bottom: 1px solid #1c1438; }
 #topBar QLabel { color: #ffffff; font-weight: 600; }
 #brandTitle { font-size: 14px; font-weight: 700; color: #ffffff; }
 #brandBadge {
-    background: #f5d142; color: #162638;
+    background: #14b8a6; color: #ffffff;
     font-weight: 800; font-size: 10px;
-    padding: 1px 6px; border-radius: 2px;
+    padding: 1px 6px; border-radius: 6px;
 }
 
 #topMenuBtn {
-    background: transparent; color: #e8f1fa;
-    border: 1px solid transparent; border-radius: 2px;
+    background: transparent; color: #ece8f8;
+    border: 1px solid transparent; border-radius: 6px;
     padding: 4px 8px; font-weight: 600; font-size: 12px;
 }
-#topMenuBtn:hover { background: #33567d; border-color: #5b86b5; color: #ffffff; }
-#topMenuBtn:pressed { background: #192d44; }
-#topMenuBtn:disabled { color: #7e97b2; background: transparent; border-color: transparent; }
+#topMenuBtn:hover { background: #4a3a7a; border-color: #7a68b0; color: #ffffff; }
+#topMenuBtn:pressed { background: #150f2e; }
+#topMenuBtn:disabled { color: #a99bd0; background: transparent; border-color: transparent; }
 
 #goToBtn {
-    background: #f2f7fc; color: #152b42;
-    border: 1px solid #c8daec; border-radius: 2px;
+    background: #f6f5fb; color: #152b42;
+    border: 1px solid #d3cde8; border-radius: 6px;
     padding: 4px 20px; font-weight: 700; font-size: 12px;
     min-width: 170px;
 }
-#goToBtn:hover { background: #ffffff; border-color: #f5d142; }
-#goToBtn:pressed { background: #ffc425; }
+#goToBtn:hover { background: #ffffff; border-color: #14b8a6; }
+#goToBtn:pressed { background: #cdeee8; }
 
 #companyBadge {
-    background: #1a3048; color: #ffe484;
-    padding: 3px 10px; border: 1px solid #446b94; border-radius: 2px;
+    background: #3b2a63; color: #c9f2ec;
+    padding: 3px 10px; border: 1px solid #5b4a96; border-radius: 6px;
     font-weight: 600; font-size: 12px;
 }
 
-/* ---- TallyPrime Sky-Blue Sub-Header Bar ---- */
+/* ---- Title bar ---- */
 #subHeaderBar {
-    background: #b5d3ee; color: #102a43;
-    border-bottom: 1px solid #8eb4d6;
+    background: #ece9f7; color: #1b1535;
+    border-bottom: 1px solid #cfc8e8;
 }
 #subHeaderTitle {
-    color: #102a43; font-weight: 700; font-size: 12px; padding-left: 8px;
+    color: #1b1535; font-weight: 700; font-size: 12px; padding-left: 8px;
 }
 #subHeaderClose {
-    background: transparent; color: #102a43;
+    background: transparent; color: #1b1535;
     border: none; font-weight: 700; font-size: 14px; padding: 1px 10px;
 }
-#subHeaderClose:hover { background: #98bfe2; }
+#subHeaderClose:hover { background: #ddd6f2; }
 
-/* ---- Right Function-Key Button Bar ---- */
-#buttonBar { background: #dceaf7; border-left: 1px solid #a9c3dd; }
+/* ---- Function-key panel (left) ---- */
+#buttonBar { background: #f1eff9; border-right: 1px solid #d3cde8; }
 #buttonBar QPushButton {
     background: #ffffff;
-    border: 1px solid #a6bed6; border-radius: 1px;
+    border: 1px solid #d3cde8; border-radius: 5px;
     padding: 0px;
 }
-#buttonBar QPushButton:hover { background: #fff3c4; border-color: #d6a622; }
-#buttonBar QPushButton:pressed { background: #ffc425; }
-#buttonBar QPushButton:disabled { background: #eef4fa; border-color: #c5d6e6; }
-#sideBtnKey { color: #2b67a4; font-weight: 700; font-size: 11px; }
-#sideBtnText { color: #15293d; font-weight: 500; font-size: 11px; }
-#sideBtnChevron { color: #6e8dad; font-weight: 700; font-size: 12px; }
-#sideBtnKeyDisabled, #sideBtnTextDisabled, #sideBtnChevronDisabled { color: #9db0c4; font-size: 11px; }
+#buttonBar QPushButton:hover { background: #e3f6f3; border-color: #14b8a6; }
+#buttonBar QPushButton:pressed { background: #cdeee8; }
+#buttonBar QPushButton:disabled { background: #f6f5fb; border-color: #e2def0; }
+#sideBtnKey { color: #0f766e; background: #e3f6f3; border-radius: 4px; padding: 1px 5px; font-weight: 700; font-size: 10px; }
+#sideBtnText { color: #1b1535; font-weight: 500; font-size: 11px; }
+#sideBtnChevron { color: #8b80b5; font-weight: 700; font-size: 12px; }
+#sideBtnKeyDisabled, #sideBtnTextDisabled, #sideBtnChevronDisabled { color: #aaa3c7; font-size: 10px; }
 
-/* ---- TallyPrime Two-Pane Gateway & Menus ---- */
+/* ---- Home screen & menus ---- */
 #gatewayInfoPane {
     background: #ffffff;
-    border-right: 1px solid #c3d6e8;
+    border-right: 1px solid #e2def0;
 }
 #infoSectionLabel {
-    color: #2c629c; font-size: 11px; font-weight: 700; letter-spacing: 0.4px;
+    color: #6a5aa5; font-size: 11px; font-weight: 700; letter-spacing: 0.4px;
 }
-#infoValueLabel { color: #102a43; font-size: 13px; font-weight: 700; }
-#infoSubLabel { color: #3c5c7a; font-size: 12px; }
-#infoDivider { background: #c5d9ec; max-height: 1px; min-height: 1px; }
+#infoValueLabel { color: #1b1535; font-size: 13px; font-weight: 700; }
+#infoSubLabel { color: #5b5280; font-size: 12px; }
+#infoDivider { background: #e2def0; max-height: 1px; min-height: 1px; }
 
-#gatewayBox { background: #e9f3fb; border: 1px solid #6b9dce; }
-#gatewayBox QListWidget { background: #e9f3fb; }
+#gatewayBox { background: #faf9fe; border: 1px solid #b9b0dc; }
+#gatewayBox QListWidget { background: #faf9fe; }
 #gatewayHeader {
-    background: #2b67a4; color: #ffffff;
+    background: #0f766e; color: #ffffff;
     padding: 7px 12px; font-weight: 700; font-size: 13px;
 }
 
 QListWidget {
     background: #ffffff; border: none; outline: 0;
-    font-size: 13px; color: #102a43;
+    font-size: 13px; color: #1b1535;
 }
 QListWidget::item { padding: 4px 16px; }
 QListWidget::item:selected {
-    background: #ffc425; color: #102a43; font-weight: 700;
+    background: #cdeee8; color: #1b1535; font-weight: 700; border-left: 3px solid #14b8a6;
 }
 QListWidget::item:disabled {
-    color: #356ca3; font-weight: 700; font-size: 11px;
+    color: #6a5aa5; font-weight: 700; font-size: 11px;
     padding-top: 8px; padding-bottom: 2px;
 }
 
-QTreeWidget { background: #ffffff; border: none; outline: 0; font-size: 13px; color: #162b40; }
+QTreeWidget { background: #ffffff; border: none; outline: 0; font-size: 13px; color: #1b1535; }
 QTreeWidget::item { padding: 4px 6px; }
-QTreeWidget::item:selected { background: #ffc425; color: #102a43; font-weight: 600; }
+QTreeWidget::item:selected { background: #cdeee8; color: #1b1535; font-weight: 600; }
 QHeaderView::section {
-    background: #2b67a4; color: #ffffff;
-    padding: 5px 8px; border: none; font-weight: 600; font-size: 12px;
+    background: #ffffff; color: #1b1535;
+    padding: 5px 8px; border: none; border-bottom: 1px solid #b9b0dc;
+    font-weight: 700; font-size: 12px;
 }
 
 QTableWidget {
     background: #ffffff; border: none; outline: 0;
-    font-size: 13px; color: #162b40; gridline-color: #e6eef5;
+    font-size: 13px; color: #1b1535; gridline-color: #ece9f7;
 }
 QTableWidget::item { padding: 3px 8px; }
-QTableWidget::item:selected { background: #ffc425; color: #102a43; font-weight: 600; }
+QTableWidget::item:selected { background: #cdeee8; color: #1b1535; font-weight: 600; }
 
 #reportSubtitle {
-    background: #e9f3fb; color: #102a43;
-    padding: 6px 14px; border-bottom: 1px solid #b5c9dc;
+    background: #ffffff; color: #1b1535;
+    padding: 6px 14px; border-bottom: 1px solid #d3cde8;
     font-weight: 600; font-size: 12px;
 }
-#formBox { background: #ffffff; border: 1px solid #8eb4d6; }
+#formBox { background: #ffffff; border: 1px solid #cfc8e8; }
 #formBox QLabel { font-size: 13px; }
-#voucherFormBox { background: #f3f7e8; border: none; }
-#voucherFormBox QLabel { font-size: 12px; color: #162b40; }
+#voucherFormBox { background: #ffffff; border: none; }
+#voucherFormBox QLabel { font-size: 12px; color: #1b1535; }
 #voucherFormBox QLineEdit, #voucherFormBox QComboBox {
-    background: #f3f7e8; border: none; border-bottom: 1px solid #dbe4c7; padding: 2px 4px;
+    background: #ffffff; border: none; border-bottom: 1px solid #e2def0; padding: 2px 4px;
 }
 #voucherFormBox QLineEdit:focus, #voucherFormBox QComboBox:focus {
-    background: #ffe082; border: 1px solid #c78d00;
+    background: #e3f6f3; border: 1px solid #14b8a6;
 }
-#voucherRibbon { background: #f3f7e8; border-bottom: 1px solid #d5e0c3; }
-#voucherRule { background: #b9c8a3; max-height: 1px; min-height: 1px; }
-#voucherSidePanel { background: #e8f2fc; border-left: 1px solid #9db8d4; }
-#voucherSidePanel QListWidget { background: #e8f2fc; font-size: 12px; }
+#voucherRibbon { background: #ffffff; border-bottom: 1px solid #e2def0; }
+#voucherRule { background: #cfc8e8; max-height: 1px; min-height: 1px; }
+#voucherSidePanel { background: #f6f5fb; border-left: 1px solid #d3cde8; }
+#voucherSidePanel QListWidget { background: #f6f5fb; font-size: 12px; }
 #voucherSidePanel QListWidget::item { padding: 3px 12px; }
-#voucherSidePanel QListWidget::item:selected { background: #ffc425; color: #102a43; font-weight: 700; }
-#voucherBottomBar { background: #dbe8f6; border-top: 1px solid #b4c8dc; }
+#voucherSidePanel QListWidget::item:selected { background: #cdeee8; color: #1b1535; font-weight: 700; }
+#voucherBottomBar { background: #f1eff9; border-top: 1px solid #d3cde8; }
 #voucherBotBtn {
-    background: #ffffff; color: #15293d;
-    border: 1px solid #a6bed6; padding: 3px 12px; font-size: 11px; font-weight: 600;
+    background: #ffffff; color: #1b1535;
+    border: 1px solid #d3cde8; padding: 3px 12px; font-size: 11px; font-weight: 600;
 }
-#voucherBotBtn:hover { background: #fff3c4; border-color: #d6a622; }
-#voucherBotBtn:disabled { background: #eef4fa; color: #9db0c4; border-color: #c5d6e6; }
+#voucherBotBtn:hover { background: #e3f6f3; border-color: #14b8a6; }
+#voucherBotBtn:disabled { background: #f6f5fb; color: #aaa3c7; border-color: #e2def0; }
 #voucherBadge {
-    background: #2b67a4; color: #ffffff;
+    background: #0f766e; color: #ffffff;
     padding: 3px 16px; font-weight: 700; font-size: 13px;
 }
 #voucherBadgeInvoice {
-    background: #25689e; color: #ffffff;
+    background: #0f766e; color: #ffffff;
     padding: 3px 16px; font-weight: 700; font-size: 13px;
 }
 #voucherTaxBox {
-    background: #ebf2dc; border-top: 1px solid #c9d7b0; border-bottom: 1px solid #c9d7b0;
+    background: #f6f5fb; border-top: 1px solid #e2def0; border-bottom: 1px solid #e2def0;
     padding: 6px 18px;
 }
-#voucherBalanceHint { color: #476444; font-size: 11px; font-style: italic; }
+#voucherFormBox QLabel#voucherBadge, #voucherFormBox QLabel#voucherBadgeInvoice { color: #ffffff; }
+#voucherBalanceHint { color: #5b5280; font-size: 11px; font-style: italic; }
 
 QLineEdit, QComboBox {
-    background: #ffffff; color: #162b40;
-    border: 1px solid #b0c4d8; padding: 3px 7px; font-size: 13px;
+    background: #ffffff; color: #1b1535;
+    border: 1px solid #c9c2e3; padding: 3px 7px; font-size: 13px;
 }
-QLineEdit:focus, QComboBox:focus { border: 2px solid #d49800; background: #fff2cc; }
+QLineEdit:focus, QComboBox:focus { border: 2px solid #14b8a6; background: #f0fbf9; }
 
-#voucherTotals { color: #1f507a; font-weight: 700; font-size: 13px; }
-#statusBar { background: #d4e2ef; border-top: 1px solid #b4c8dc; }
-#statusBreadcrumb { color: #173752; font-weight: 700; padding: 3px 12px; font-size: 11px; }
-#statusHint { color: #314e68; padding: 3px 12px; font-size: 11px; }
-#placeholderText { font-size: 15px; color: #314e68; }
+#voucherTotals { color: #3b2a63; font-weight: 700; font-size: 13px; }
+#statusBar { background: #ece9f7; border-top: 1px solid #d3cde8; }
+#statusBreadcrumb { color: #1b1535; font-weight: 700; padding: 3px 12px; font-size: 11px; }
+#statusHint { color: #5b5280; padding: 3px 12px; font-size: 11px; }
+#placeholderText { font-size: 15px; color: #5b5280; }
 )";
 
 void apply(QApplication& app) {

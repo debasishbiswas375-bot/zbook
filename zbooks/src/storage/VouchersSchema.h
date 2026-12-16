@@ -3,7 +3,7 @@
 #include "storage/Db.h"
 
 namespace storage::vouchers {
-constexpr int kLatestVersion = 4;
+constexpr int kLatestVersion = 5;
 // Upgrades one yearly voucher file (vouch_YYYY-YY.zdb) to kLatestVersion, step by step.
 bool migrate(Db& db, QString* err);
 }

@@ -64,6 +64,9 @@ int main() {
     CHECK(core::parseVoucherDate("5-4", ref, &d) && d == QDate(2026, 4, 5));
     CHECK(core::parseVoucherDate("05/02/2027", ref, &d) && d == QDate(2027, 2, 5));
     CHECK(core::parseVoucherDate("5-4-26", ref, &d) && d == QDate(2026, 4, 5));
+    CHECK(core::parseVoucherDate("5-Apr-26", ref, &d) && d == QDate(2026, 4, 5));
+    CHECK(core::parseVoucherDate("5 february", ref, &d) && d == QDate(2027, 2, 5));
+    CHECK(!core::parseVoucherDate("5-xyz", ref, &d));
     CHECK(!core::parseVoucherDate("31-04-2026", ref, &d));
     CHECK(!core::parseVoucherDate("abc", ref, &d));
 

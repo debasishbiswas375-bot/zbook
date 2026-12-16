@@ -254,13 +254,16 @@ private:
 class VoucherRegisterScreen : public ReportScreen {
     Q_OBJECT
 public:
-    VoucherRegisterScreen(storage::CompanySession* s, const QString& vchType, QWidget* parent = nullptr);
+    VoucherRegisterScreen(storage::CompanySession* s, const QString& vchType, QWidget* parent = nullptr,
+                          const QDate& monthStart = QDate());
     QString title() const override;
 protected:
     void reload() override;
     void drill(const QString& target) override;
     QList<ButtonSpec> extraButtons() override;
 private:
+    void reloadMonthly(const core::Books& b, const QVector<core::Voucher>& rows, bool isGstType);
     QString m_vchType;
+    QDate m_monthStart;
     QHash<QString, core::Voucher> m_vouchers;
 };

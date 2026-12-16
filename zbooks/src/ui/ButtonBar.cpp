@@ -55,7 +55,7 @@ void ButtonBar::setButtons(const QList<ButtonSpec>& specs) {
         row->setContentsMargins(8, 3, 6, 3);
         row->setSpacing(4);
 
-        auto* keyLbl = new QLabel(spec.keyLabel + QStringLiteral(":"), btn);
+        auto* keyLbl = new QLabel(spec.keyLabel, btn);
         keyLbl->setObjectName(spec.enabled ? "sideBtnKey" : "sideBtnKeyDisabled");
         keyLbl->setAttribute(Qt::WA_TransparentForMouseEvents);
 
@@ -67,9 +67,9 @@ void ButtonBar::setButtons(const QList<ButtonSpec>& specs) {
         chev->setObjectName(spec.enabled ? "sideBtnChevron" : "sideBtnChevronDisabled");
         chev->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-        row->addWidget(keyLbl);
         row->addWidget(txtLbl, 1);
-        row->addWidget(chev);
+        row->addWidget(keyLbl);
+        chev->hide();
         btn->setMinimumHeight(26);
 
         connect(btn, &QPushButton::clicked, this, [fn = spec.action] { if (fn) fn(); });

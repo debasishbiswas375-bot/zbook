@@ -1,6 +1,6 @@
 # ZBooks (v1.0 feature set)
 
-Tally-style accounting for India in C++ / Qt 6 Widgets, with encrypted multi-file company data.
+Accounting software for India in C++ / Qt 6 Widgets, with encrypted multi-file company data.
 
 ## Build
 Requirements: Qt 6 (Widgets), CMake 3.21+, a C++17 compiler, SQLCipher.
@@ -14,7 +14,7 @@ Requirements: Qt 6 (Widgets), CMake 3.21+, a C++17 compiler, SQLCipher.
     ./build/zbooks
 
 ## Using it
-Gateway: Up/Down + Enter | Esc back (quit prompt on Gateway) | Ctrl+Q quit
+Home: Up/Down + Enter | Esc back (quit prompt on Home) | Ctrl+Q quit
 Company:  Create (password, min 6 chars; it cannot be recovered!), Select, Backup
 Masters:  Create ledger | Alter (pick a ledger; Alt+D deletes if it has no transactions) | Chart of Accounts
 Vouchers: F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase
@@ -44,7 +44,7 @@ Reports:  Day Book, Balance Sheet, Profit & Loss, Trial Balance, GST Summary, TD
   (v2 added GST/TDS fields and the six duty ledgers; companies from older builds upgrade automatically,
   including their old plain-JSON manifest.)
 - Money is integer paise (never floating point). GST rounding is half-up, per line.
-- Backup: Gateway -> Backup Company copies the encrypted folder. Restore = Select Company on that folder.
+- Backup: Home -> Backup Company copies the encrypted folder. Restore = Select Company on that folder.
 
 ## Layout
 src/ui       screens, theme, report screens, voucher entry

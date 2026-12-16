@@ -7,12 +7,12 @@ class QListWidget;
 
 // TallyPrime-style two-pane Gateway:
 // Left: Current Period, Current Date, Company Name & Date of Last Entry.
-// Right: Gateway of ZBooks menu with arrow navigation and single-key hotkeys.
+// Right: Home menu with arrow navigation and single-key hotkeys.
 class GatewayScreen : public Screen {
     Q_OBJECT
 public:
     explicit GatewayScreen(QWidget* parent = nullptr);
-    QString title() const override { return tr("Gateway of ZBooks"); }
+    QString title() const override { return tr("Home"); }
     QList<ButtonSpec> buttons() override;
     void onShown() override;
 

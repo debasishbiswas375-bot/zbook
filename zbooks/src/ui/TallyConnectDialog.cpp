@@ -38,12 +38,12 @@ TallyConnectDialog::TallyConnectDialog(storage::CompanySession* session, QWidget
     v->setContentsMargins(0, 0, 0, 10);
     v->setSpacing(8);
 
-    auto* hdr = new QLabel(tr("Connect with TallyPrime / Tally XML Data"));
+    auto* hdr = new QLabel(tr("Connect with Tally / Tally XML Data"));
     hdr->setObjectName("gatewayHeader");
     v->addWidget(hdr);
 
-    auto* note = new QLabel(tr("Note: TallyPrime .1800/.900 files are proprietary binary files and cannot be edited directly offline.\n"
-                               "Open the company in TallyPrime (port 9000) for Live Sync, or export XML from Tally to import below."));
+    auto* note = new QLabel(tr("Note: Tally .1800/.900 files are proprietary binary files and cannot be edited directly offline.\n"
+                               "Open the company in Tally (port 9000) for Live Sync, or export XML from Tally to import below."));
     note->setWordWrap(true);
     note->setContentsMargins(14, 4, 14, 2);
     v->addWidget(note);
@@ -51,7 +51,7 @@ TallyConnectDialog::TallyConnectDialog(storage::CompanySession* session, QWidget
     m_tabs = new QTabWidget;
     m_tabs->setContentsMargins(10, 0, 10, 0);
 
-    // ---- Tab 1: Live TallyPrime Sync ----
+    // ---- Tab 1: Live Tally Sync ----
     auto* liveTab = new QWidget;
     auto* lv = new QVBoxLayout(liveTab);
     lv->setContentsMargins(12, 10, 12, 10);
@@ -63,7 +63,7 @@ TallyConnectDialog::TallyConnectDialog(storage::CompanySession* session, QWidget
     auto* testBtn = new QPushButton(tr("Detect Open Companies"));
     urlRow->addWidget(m_urlEdit, 1);
     urlRow->addWidget(testBtn);
-    form->addRow(tr("TallyPrime Server URL:"), urlRow);
+    form->addRow(tr("Tally Server URL:"), urlRow);
 
     m_companyCombo = new QComboBox;
     m_companyCombo->setEditable(true);
@@ -92,12 +92,12 @@ TallyConnectDialog::TallyConnectDialog(storage::CompanySession* session, QWidget
 
     auto* syncRow = new QHBoxLayout;
     m_liveStatus = new QLabel(tr("Status: Not checked yet"));
-    m_syncBtn = new QPushButton(tr("Sync Now from TallyPrime"));
+    m_syncBtn = new QPushButton(tr("Sync Now from Tally"));
     syncRow->addWidget(m_liveStatus, 1);
     syncRow->addWidget(m_syncBtn);
     lv->addLayout(syncRow);
     lv->addStretch(1);
-    m_tabs->addTab(liveTab, tr("Live TallyPrime Sync (Port 9000)"));
+    m_tabs->addTab(liveTab, tr("Live Tally Sync (Port 9000)"));
 
     // ---- Tab 2: Folder Scanner (e.g. D:\AAA) & XML File Import ----
     auto* fileTab = new QWidget;
@@ -123,7 +123,7 @@ TallyConnectDialog::TallyConnectDialog(storage::CompanySession* session, QWidget
     auto* g1 = new QGroupBox(tr("Tally Company Folders (.1800 / .900)"));
     auto* g1v = new QVBoxLayout(g1);
     m_tallyDirsList = new QListWidget;
-    auto* g1Hint = new QLabel(tr("Open these folders in TallyPrime, then use Live Sync or export to XML."));
+    auto* g1Hint = new QLabel(tr("Open these folders in Tally, then use Live Sync or export to XML."));
     g1Hint->setWordWrap(true);
     g1v->addWidget(m_tallyDirsList);
     g1v->addWidget(g1Hint);
@@ -202,7 +202,7 @@ void TallyConnectDialog::postTallyXml(const QString& url, const QByteArray& body
         const QString err = (reply->error() == QNetworkReply::NoError) ? QString() : reply->errorString();
         reply->deleteLater();
 
-        // Fallback for TallyPrime's HTTP server when Qt's built-in gzip decoder fails
+        // Fallback for Tally's HTTP server when Qt's built-in gzip decoder fails
         if (!err.isEmpty() && err.contains("Decompress", Qt::CaseInsensitive)) {
             const QUrl u(url);
             const QString host = u.host().isEmpty() ? QStringLiteral("localhost") : u.host();
@@ -228,7 +228,7 @@ void TallyConnectDialog::postTallyXml(const QString& url, const QByteArray& body
                 sock->deleteLater();
                 const int sep = rawBuf->indexOf("\r\n\r\n");
                 if (sep < 0) {
-                    onDone({}, tr("Empty or invalid HTTP response from TallyPrime."));
+                    onDone({}, tr("Empty or invalid HTTP response from Tally."));
                     return;
                 }
                 const QByteArray hdr = rawBuf->left(sep).toLower();
@@ -269,17 +269,17 @@ void TallyConnectDialog::testConnection() {
     m_liveStatus->setText(tr("Connecting to %1...").arg(url));
     postTallyXml(url, core::tallyLoadedCompaniesRequestXml(), [this](const QByteArray& data, const QString& err) {
         if (!err.isEmpty()) {
-            m_liveStatus->setText(tr("Cannot reach TallyPrime (%1)").arg(err));
+            m_liveStatus->setText(tr("Cannot reach Tally (%1)").arg(err));
             m_log->append(tr("[Live Sync] Failed to connect: %1\n"
-                             "Make sure TallyPrime is running and Help -> Settings -> Connectivity -> Client/Server port is 9000.").arg(err));
+                             "Make sure Tally is running and Help -> Settings -> Connectivity -> Client/Server port is 9000.").arg(err));
             return;
         }
         const QStringList cos = core::parseTallyCompanyListXml(data);
         m_companyCombo->clear();
         m_companyCombo->addItems(cos);
         if (cos.isEmpty()) {
-            m_liveStatus->setText(tr("Connected, but no company is open in TallyPrime."));
-            m_log->append(tr("[Live Sync] TallyPrime responded, no loaded company found. Open a company in TallyPrime first."));
+            m_liveStatus->setText(tr("Connected, but no company is open in Tally."));
+            m_log->append(tr("[Live Sync] Tally responded, no loaded company found. Open a company in Tally first."));
         } else {
             m_liveStatus->setText(tr("Connected! %1 open company(s) detected.").arg(cos.size()));
             m_log->append(tr("[Live Sync] Open Tally companies: %1").arg(cos.join(", ")));
@@ -321,7 +321,7 @@ void TallyConnectDialog::syncLive() {
                 m_log->append(tr("[Day Book Error] %1").arg(err));
                 return;
             }
-            importXmlPayload(data, tr("TallyPrime Day Book"));
+            importXmlPayload(data, tr("Tally Day Book"));
             m_liveStatus->setText(tr("Live sync completed."));
         });
     };
@@ -335,7 +335,7 @@ void TallyConnectDialog::syncLive() {
                 m_log->append(tr("[Masters Error] %1").arg(err));
                 return;
             }
-            importXmlPayload(data, tr("TallyPrime Masters"));
+            importXmlPayload(data, tr("Tally Masters"));
             runVouchers();
         });
     } else {

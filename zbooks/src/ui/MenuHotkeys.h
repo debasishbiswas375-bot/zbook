@@ -17,9 +17,9 @@ struct MenuEntry {
 
 constexpr int kMenuHotkeyRole = Qt::UserRole + 1;
 
-// TallyPrime-style menu delegate:
-// - Highlights the hotkey letter in bold Tally blue inside the label (stripping "[X]" suffix if present)
-// - Renders selected rows with warm Tally gold (#ffc425)
+// Menu delegate:
+// - Highlights the hotkey letter in bold accent inside the label (stripping "[X]" suffix if present)
+// - Renders selected rows with soft teal (#cdeee8)
 // - Renders section headers in small muted blue-grey caps
 class TallyMenuDelegate : public QStyledItemDelegate {
 public:
@@ -39,9 +39,9 @@ public:
         const bool selected = enabled && (opt.state & QStyle::State_Selected);
 
         if (selected) {
-            p->fillRect(opt.rect, QColor("#ffc425"));
+            p->fillRect(opt.rect, QColor("#cdeee8"));
         } else {
-            p->fillRect(opt.rect, QColor("#e9f3fb"));
+            p->fillRect(opt.rect, QColor("#faf9fe"));
         }
 
         QString text = idx.data(Qt::DisplayRole).toString();
@@ -60,7 +60,7 @@ public:
             f.setPointSize(8);
             f.setBold(true);
             p->setFont(f);
-            p->setPen(QColor("#6986a3"));
+            p->setPen(QColor("#8b80b5"));
             const QRect r = opt.rect.adjusted(28, 3, -10, 0);
             p->drawText(r, Qt::AlignLeft | Qt::AlignVCenter, text);
             p->restore();
@@ -84,8 +84,8 @@ public:
         boldBlueF.setBold(true);
 
         const QRect r = opt.rect.adjusted(28, 0, -10, 0);
-        const QColor baseColor("#102a43");
-        const QColor keyColor("#175ea8");
+        const QColor baseColor("#1b1535");
+        const QColor keyColor("#0f766e");
 
         if (hi < 0) {
             p->setFont(baseF);
@@ -120,7 +120,7 @@ public:
     }
 };
 
-// Populates a Tally-style menu QListWidget from MenuEntry rows and sizes it to fit.
+// Populates a Hotkey menu QListWidget from MenuEntry rows and sizes it to fit.
 template <size_t N>
 inline void populateMenuList(QListWidget* list, const MenuEntry (&entries)[N]) {
     list->clear();
@@ -145,7 +145,7 @@ inline void populateMenuList(QListWidget* list, const MenuEntry (&entries)[N]) {
     if (list->count() > 1) list->setCurrentRow(1);
 }
 
-// Handles single-key mnemonic activation on a Tally-style menu QListWidget.
+// Handles single-key mnemonic activation on a Hotkey menu QListWidget.
 inline bool handleMenuHotkey(QListWidget* list, QEvent* ev, const std::function<void(const QString&)>& onTrigger) {
     if (ev->type() != QEvent::KeyPress) return false;
     auto* ke = static_cast<QKeyEvent*>(ev);

@@ -871,7 +871,7 @@ void VoucherScreen::clearForm() {
     } else {
         addRow(firstRowIsDebit(), 0);
     }
-    m_date->setText(m_curDate.toString("dd-MM-yyyy"));
+    m_date->setText(m_curDate.toString("d-MMM-yy"));
     updateHeader();
     refreshLiveBalances();
     refreshTotals();
@@ -1395,7 +1395,7 @@ bool VoucherScreen::commitDate() {
         return false;
     }
     m_curDate = d;
-    m_date->setText(d.toString("dd-MM-yyyy"));
+    m_date->setText(d.toString("d-MMM-yy"));
     updateHeader();
     m_status->clear();
     return true;

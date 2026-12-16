@@ -16,26 +16,26 @@
 
 namespace {
 const ui::MenuEntry kItems[] = {
-    {nullptr, "MASTERS", 0},
-    {"master.create",      "Create",                    'C'},
-    {"master.alter",       "Alter",                     'A'},
-    {"master.chart",       "CHart of Accounts",         'H'},
-    {nullptr, "TRANSACTIONS", 0},
-    {"txn.vouchers",       "Vouchers",                  'V'},
-    {"txn.daybook",        "Day BooK",                  'K'},
-    {nullptr, "UTILITIES", 0},
-    {"menu.banking",       "BaNking",                   'N'},
-    {"company.backup",     "Backup CompanY",            'Y'},
-    {"company.tally",      "Tally Connect / XML",       'O'},
-    {"company.tdl",        "TDLs & Add-ons",            'U'},
+    {nullptr, "SET UP", 0},
+    {"master.create",      "New Master",                'N'},
+    {"master.alter",       "Edit Master",               'E'},
+    {"master.chart",       "Account Tree",              'C'},
+    {nullptr, "ENTRIES", 0},
+    {"txn.vouchers",       "Enter Vouchers",            'V'},
+    {"txn.daybook",        "Daily Journal",             'J'},
+    {nullptr, "TOOLS", 0},
+    {"menu.banking",       "Bank Tools",                'A'},
+    {"company.backup",     "Backup Data",               'K'},
+    {"company.tally",      "Import from Tally (XML)",   'O'},
+    {"company.tdl",        "Add-ons (TDL)",             'D'},
     {nullptr, "REPORTS", 0},
     {"rep.bs",             "Balance Sheet",             'B'},
-    {"rep.pl",             "Profit & Loss A/c",         'P'},
+    {"rep.pl",             "Profit & Loss",             'P'},
     {"rep.stock",          "Stock Summary",             'S'},
     {"rep.ratio",          "Ratio Analysis",            'R'},
     {"rep.tb",             "Trial Balance",             'T'},
-    {"rep.paysheet",       "PayrolL Pay Sheet",         'L'},
-    {"rep.more",           "Display More Reports",      'D'},
+    {"rep.paysheet",       "Payroll Sheet",             'L'},
+    {"rep.more",           "More Reports",              'M'},
     {nullptr, "", 0},
     {"quit",               "Quit",                      'Q'},
 };
@@ -127,7 +127,7 @@ GatewayScreen::GatewayScreen(QWidget* parent) : Screen(parent) {
     v->setContentsMargins(0, 0, 0, 6);
     v->setSpacing(0);
 
-    auto* header = new QLabel(tr("Gateway of ZBooks"));
+    auto* header = new QLabel(tr("Home"));
     header->setObjectName("gatewayHeader");
     header->setAlignment(Qt::AlignCenter);
     v->addWidget(header);

@@ -74,7 +74,7 @@ void LedgerAccountScreen::reload() {
     for (int i = 0; i < lines.size(); ++i) {
         const auto& l = lines[i];
         const QString tgt = "voucher:" + l.voucherId;
-        put(i + 1, 0, l.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i + 1, 0, l.date.toString("d-MMM-yy"), false, false, tgt);
         put(i + 1, 1, l.particulars, false, false, tgt);
         put(i + 1, 2, l.type, false, false, tgt);
         put(i + 1, 3, QString::number(l.number), false, true, tgt);
@@ -104,21 +104,24 @@ DayBookScreen::DayBookScreen(storage::CompanySession* s, QWidget* parent) : Repo
 void DayBookScreen::reload() {
     const core::Books b = loadBooks();
     m_vouchers.clear();
-    setHeaders({tr("Date"), tr("Particulars"), tr("Vch Type"), tr("Vch No."), tr("Amount")}, {1});
+    setHeaders({tr("Date"), tr("Particulars"), tr("Vch Type"), tr("Vch No."), tr("Debit Amount"), tr("Credit Amount")}, {1});
     m_table->setRowCount(b.periodVouchers.size());
     for (int i = 0; i < b.periodVouchers.size(); ++i) {
         const core::Voucher& v = b.periodVouchers[i];
         m_vouchers.insert(v.id, v);
+        // Tally lists a voucher against the party side: Cr for Receipt, Purchase and Credit Note, else Dr.
+        const bool debitSide = !(v.type == "Receipt" || v.type == "Purchase" || v.type == "CreditNote");
         QStringList names;
         core::Paise total = 0;
         for (const core::VoucherEntry& e : v.entries)
-            if (e.isDebit) { names << b.ledgerById.value(e.ledgerId).name; total += e.amount; }
+            if (e.isDebit == debitSide) { names << b.ledgerById.value(e.ledgerId).name; total += e.amount; }
         const QString tgt = "voucher:" + v.id;
-        put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 0, v.date.toString("d-MMM-yy"), false, false, tgt);
         put(i, 1, names.join(", "), false, false, tgt);
         put(i, 2, v.type, false, false, tgt);
         put(i, 3, QString::number(v.number), false, true, tgt);
-        put(i, 4, core::formatRupees(total), false, true, tgt);
+        put(i, 4, debitSide ? amountText(total) : QString(), false, true, tgt);
+        put(i, 5, debitSide ? QString() : amountText(total), false, true, tgt);
     }
 }
 
@@ -134,22 +137,28 @@ TwoSidedScreen::TwoSidedScreen(storage::CompanySession* s, bool bs, QWidget* par
 void TwoSidedScreen::reload() {
     const core::Books b = loadBooks();
     const core::TwoSided ts = m_bs ? core::balanceSheet(b) : core::profitAndLoss(b);
-    setHeaders({m_bs ? tr("Liabilities") : tr("Particulars"), tr("Amount"),
-                m_bs ? tr("Assets") : tr("Particulars"), tr("Amount")}, {0, 2});
+    const QString span = m_bs
+        ? tr("as at %1").arg(m_session->periodTo.toString("d-MMM-yy"))
+        : tr("%1 to %2").arg(m_session->periodFrom.toString("d-MMM-yy"), m_session->periodTo.toString("d-MMM-yy"));
+    setHeaders({m_bs ? tr("Liabilities") : tr("Particulars"), span,
+                m_bs ? tr("Assets") : tr("Particulars"), span}, {0, 2});
     const int n = qMax(ts.left.size(), ts.right.size());
-    m_table->setRowCount(n);
+    // The last row on both sides is "Total"; leave a filler row above it.
+    m_table->setRowCount(n > 0 ? n + 1 : 0);
     for (int i = 0; i < n; ++i) {
+        const int row = (i == n - 1) ? n : i;
         if (i < ts.left.size() && !ts.left[i].blank) {
             const auto& r = ts.left[i];
-            put(i, 0, r.text, r.bold, false, r.target);
-            put(i, 1, core::formatRupees(r.amount), r.bold, true, r.target);
+            put(row, 0, r.text, r.bold, false, r.target);
+            put(row, 1, core::formatRupees(r.amount), r.bold, true, r.target);
         }
         if (i < ts.right.size() && !ts.right[i].blank) {
             const auto& r = ts.right[i];
-            put(i, 2, r.text, r.bold, false, r.target);
-            put(i, 3, core::formatRupees(r.amount), r.bold, true, r.target);
+            put(row, 2, r.text, r.bold, false, r.target);
+            put(row, 3, core::formatRupees(r.amount), r.bold, true, r.target);
         }
     }
+    if (n > 0) setSpacerRow(n - 1);
 }
 
 void TwoSidedScreen::drill(const QString& target) {

@@ -133,7 +133,7 @@ void SelectCompanyScreen::reload() {
     if (q.isEmpty()) {
         addRow(tr("Create Company"), QString(), tr("New ZBooks Co."), RKCreate, m_path, QString(), true);
         addRow(tr("Specify Path..."), QString(), tr("F4"), RKSpecify);
-        addRow(tr("Live Sync from Running TallyPrime (Port 9000)..."), QString(), tr("Tally Connect"), RKTallyLive);
+        addRow(tr("Live Sync from Running Tally (Port 9000)..."), QString(), tr("Tally Connect"), RKTallyLive);
     }
 
     addRow(QDir::toNativeSeparators(m_path), QString(), tr("Current Path"), RKCreate, QString(), QString(), true, false);
@@ -160,7 +160,7 @@ void SelectCompanyScreen::reload() {
                 !folder.contains(q, Qt::CaseInsensitive)) {
                 continue;
             }
-            addRow(display, QString("(%1)").arg(folder), tr("TallyPrime Data"), RKTallyBin, abs, display);
+            addRow(display, QString("(%1)").arg(folder), tr("Tally Data"), RKTallyBin, abs, display);
         } else {
             if (!q.isEmpty() && !folder.contains(q, Qt::CaseInsensitive)) continue;
             addRow(folder, tr("Folder"), QString(), RKSubFolder, abs);

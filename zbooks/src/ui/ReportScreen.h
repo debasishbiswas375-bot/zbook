@@ -24,6 +24,9 @@ protected:
     virtual void reload() = 0;
     virtual void drill(const QString& /*target*/) {}
     virtual QList<ButtonSpec> extraButtons() { return {}; }
+    bool eventFilter(QObject* obj, QEvent* ev) override;
+    // Two-sided statements: a filler row that keeps the Total line at the bottom of the screen, as Tally does.
+    void setSpacerRow(int row);
 
     core::Books loadBooks();                    // for the current period; also refreshes the subtitle
     void setHeaders(const QStringList& labels, const QVector<int>& stretchColumns);
@@ -39,5 +42,7 @@ private:
     void exportReport();
     void openConfigure();
     void applyReportConfig();
+    void fitSpacerRow();
+    int m_spacerRow = -1;
     QLabel* m_subtitle;
 };

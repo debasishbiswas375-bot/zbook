@@ -107,7 +107,7 @@ void StockItemVouchersScreen::reload() {
     for (int i = 0; i < lines.size(); ++i) {
         const auto& l = lines[i];
         const QString tgt = "voucher:" + l.voucherId;
-        put(i + 1, 0, l.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i + 1, 0, l.date.toString("d-MMM-yy"), false, false, tgt);
         put(i + 1, 1, l.particulars, false, false, tgt);
         put(i + 1, 2, l.vchType, false, false, tgt);
         put(i + 1, 3, QString::number(l.number), false, true, tgt);
@@ -152,7 +152,7 @@ void Gstr1Screen::reload() {
         const QString tgt = "voucher:" + r.voucherId;
         const int sign = (r.vchType == "CreditNote") ? -1 : 1;
         put(i, 0, r.section, false, false, tgt);
-        put(i, 1, r.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 1, r.date.toString("d-MMM-yy"), false, false, tgt);
         put(i, 2, r.partyName, false, false, tgt);
         put(i, 3, r.partyGstin, false, false, tgt);
         put(i, 4, r.vchType, false, false, tgt);
@@ -282,14 +282,14 @@ void EInvoiceWayBillScreen::reload() {
         const QString mStr = (v.transMode == "2") ? "Rail" : (v.transMode == "3") ? "Air" : (v.transMode == "4") ? "Ship" : "Road";
         const QString vehDisp = v.vehicleNo.isEmpty() ? mStr : QString("%1 | %2").arg(mStr, v.vehicleNo);
         const QStringList valErrs = core::validateEInvoice(b, m_session->manifest().companyName, prof, v);
-        put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 0, v.date.toString("d-MMM-yy"), false, false, tgt);
         put(i, 1, partyName, false, false, tgt);
         put(i, 2, v.type, false, false, tgt);
         put(i, 3, QString::number(v.number), false, true, tgt);
         put(i, 4, core::formatRupees(total), false, true, tgt);
         put(i, 5, irnDisp, false, false, tgt);
         put(i, 6, ewbDisp, false, false, tgt);
-        put(i, 7, v.ewbValidUpto.isValid() ? v.ewbValidUpto.toString("dd-MM-yyyy") : tr("-"), false, false, tgt);
+        put(i, 7, v.ewbValidUpto.isValid() ? v.ewbValidUpto.toString("d-MMM-yy") : tr("-"), false, false, tgt);
         put(i, 8, vehDisp, false, false, tgt);
         put(i, 9, valErrs.isEmpty() ? tr("Ready") : tr("%1 issues").arg(valErrs.size()), false, false, tgt);
     }
@@ -426,7 +426,7 @@ void OutstandingScreen::reload() {
     for (int i = 0; i < rows.size(); ++i) {
         const auto& r = rows[i];
         const QString tgt = "ledger:" + r.partyId;
-        put(i, 0, r.billDate.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 0, r.billDate.toString("d-MMM-yy"), false, false, tgt);
         put(i, 1, r.refName, false, false, tgt);
         put(i, 2, r.partyName, false, false, tgt);
         put(i, 3, core::formatRupees(r.openingAmount), false, true, tgt);
@@ -780,7 +780,7 @@ void Gstr2ReconcileScreen::reload() {
         put(i, 4, r.supplierGstin, false, false, tgt);
         put(i, 5, r.supplierName, false, false, tgt);
         put(i, 6, r.invNo, false, false, tgt);
-        put(i, 7, r.invDate.isValid() ? r.invDate.toString("dd-MM-yyyy") : QString(), false, false, tgt);
+        put(i, 7, r.invDate.isValid() ? r.invDate.toString("d-MMM-yy") : QString(), false, false, tgt);
         put(i, 8, core::formatRupees(r.booksTax), false, true, tgt);
         put(i, 9, core::formatRupees(r.portalTax), false, true, tgt);
         put(i, 10, core::formatRupees(r.taxDiff()), r.taxDiff() != 0, true, tgt);
@@ -851,7 +851,7 @@ void Gstr2ReconcileScreen::openMatchDetailDialog(int rowIdx) {
     };
     setR(0, tr("Supplier GSTIN"), r.supplierGstin, r.supplierGstin, "-", false);
     setR(1, tr("Invoice No."), r.voucherId.isEmpty() ? "-" : r.invNo, r.portalKey.isEmpty() ? "-" : r.invNo, r.status == "Matched" ? "Match" : r.matchReason, r.status != "Matched");
-    setR(2, tr("Invoice Date"), r.invDate.isValid() ? r.invDate.toString("dd-MM-yyyy") : "-", r.portalDate.isValid() ? r.portalDate.toString("dd-MM-yyyy") : "-", "-", false);
+    setR(2, tr("Invoice Date"), r.invDate.isValid() ? r.invDate.toString("d-MMM-yy") : "-", r.portalDate.isValid() ? r.portalDate.toString("d-MMM-yy") : "-", "-", false);
     setR(3, tr("Taxable Value"), core::formatRupees(r.booksTaxable), core::formatRupees(r.portalTaxable), core::formatRupees(r.taxableDiff()), r.taxableDiff() != 0);
     setR(4, tr("IGST"), core::formatRupees(r.booksIgst), core::formatRupees(r.portalIgst), core::formatRupees(r.booksIgst - r.portalIgst), r.booksIgst != r.portalIgst);
     setR(5, tr("CGST / SGST"), core::formatRupees(r.booksCgst + r.booksSgst), core::formatRupees(r.portalCgst + r.portalSgst),
@@ -1075,7 +1075,7 @@ void OrderBookScreen::reload() {
     for (int i = 0; i < rows.size(); ++i) {
         const auto& r = rows[i];
         const QString tgt = "voucher:" + r.voucherId;
-        put(i, 0, r.date.toString("dd-MM-yyyy"), false, false, tgt);
+        put(i, 0, r.date.toString("d-MMM-yy"), false, false, tgt);
         put(i, 1, QString::number(r.number), false, true, tgt);
         put(i, 2, r.refNo, false, false, tgt);
         put(i, 3, r.itemName, false, false, tgt);
@@ -1140,8 +1140,8 @@ void InterestScreen::reload() {
     core::Paise totInt = 0;
     for (int i = 0; i < lines.size(); ++i) {
         const auto& ln = lines[i];
-        put(i, 0, ln.fromDate.toString("dd-MM-yyyy"));
-        put(i, 1, ln.toDate.toString("dd-MM-yyyy"));
+        put(i, 0, ln.fromDate.toString("d-MMM-yy"));
+        put(i, 1, ln.toDate.toString("d-MMM-yy"));
         put(i, 2, QString::number(ln.days), false, true);
         put(i, 3, core::formatBalance(ln.balance), false, true);
         put(i, 4, core::formatBalance(ln.interest), false, true);
@@ -1183,10 +1183,13 @@ void InterestScreen::chooseLedgerAndRate() {
 }
 
 // ================================================================ Voucher Register (Sales / Purchase / Journal / etc.)
-VoucherRegisterScreen::VoucherRegisterScreen(storage::CompanySession* s, const QString& vchType, QWidget* parent)
-    : ReportScreen(s, parent), m_vchType(vchType) {}
+VoucherRegisterScreen::VoucherRegisterScreen(storage::CompanySession* s, const QString& vchType, QWidget* parent,
+                                             const QDate& monthStart)
+    : ReportScreen(s, parent), m_vchType(vchType), m_monthStart(monthStart) {}
 
 QString VoucherRegisterScreen::title() const {
+    if (m_monthStart.isValid()) return tr("%1 Register - %2").arg(m_vchType == "CreditNote" ? tr("Credit Note")
+        : m_vchType == "DebitNote" ? tr("Debit Note") : m_vchType, m_monthStart.toString("MMMM yyyy"));
     if (m_vchType == "Sales")      return tr("Sales Register");
     if (m_vchType == "Purchase")   return tr("Purchase Register");
     if (m_vchType == "Journal")    return tr("Journal Register");
@@ -1203,7 +1206,8 @@ void VoucherRegisterScreen::reload() {
     m_vouchers.clear();
     QVector<core::Voucher> rows;
     for (const core::Voucher& v : b.periodVouchers) {
-        if (v.type == m_vchType) {
+        if (v.type == m_vchType && (!m_monthStart.isValid() ||
+            (v.date.year() == m_monthStart.year() && v.date.month() == m_monthStart.month()))) {
             m_vouchers.insert(v.id, v);
             rows.push_back(v);
         }
@@ -1211,6 +1215,7 @@ void VoucherRegisterScreen::reload() {
 
     const bool isGstType = (m_vchType == "Sales" || m_vchType == "Purchase" ||
                             m_vchType == "CreditNote" || m_vchType == "DebitNote");
+    if (!m_monthStart.isValid()) { reloadMonthly(b, rows, isGstType); return; }
     if (isGstType) {
         setHeaders({tr("Date"), tr("Particulars (Party)"), tr("Vch Type"), tr("Vch No."),
                     tr("Ref / Inv No."), tr("Taxable Value"), tr("Tax (GST)"), tr("Invoice Total")}, {1});
@@ -1239,7 +1244,7 @@ void VoucherRegisterScreen::reload() {
                     taxable += e.amount;
                 }
             }
-            put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
+            put(i, 0, v.date.toString("d-MMM-yy"), false, false, tgt);
             put(i, 1, part, false, false, tgt);
             put(i, 2, v.type, false, false, tgt);
             put(i, 3, QString::number(v.number), false, true, tgt);
@@ -1255,7 +1260,7 @@ void VoucherRegisterScreen::reload() {
                 if (e.isDebit) dr += e.amount;
                 else           cr += e.amount;
             }
-            put(i, 0, v.date.toString("dd-MM-yyyy"), false, false, tgt);
+            put(i, 0, v.date.toString("d-MMM-yy"), false, false, tgt);
             put(i, 1, part, false, false, tgt);
             put(i, 2, v.type, false, false, tgt);
             put(i, 3, QString::number(v.number), false, true, tgt);
@@ -1277,7 +1282,59 @@ void VoucherRegisterScreen::reload() {
     }
 }
 
+// Tally opens a register as a month-wise summary; Enter on a month lists that month's vouchers.
+void VoucherRegisterScreen::reloadMonthly(const core::Books& b, const QVector<core::Voucher>& rows, bool isGstType) {
+    if (isGstType)
+        setHeaders({tr("Particulars"), tr("Vouchers"), tr("Taxable Value"), tr("Tax (GST)"), tr("Invoice Total")}, {0});
+    else
+        setHeaders({tr("Particulars"), tr("Vouchers"), tr("Debit"), tr("Credit")}, {0});
+
+    QDate m(m_session->periodFrom.year(), m_session->periodFrom.month(), 1);
+    const QDate last(m_session->periodTo.year(), m_session->periodTo.month(), 1);
+    QVector<QDate> months;
+    for (; m <= last; m = m.addMonths(1)) months.push_back(m);
+    m_table->setRowCount(months.size() + 2);                 // + filler + Grand Total
+
+    core::Paise gA = 0, gB = 0, gC = 0; int gN = 0;
+    for (int i = 0; i < months.size(); ++i) {
+        core::Paise a = 0, bb = 0, c = 0; int n = 0;
+        for (const core::Voucher& v : rows) {
+            if (v.date.year() != months[i].year() || v.date.month() != months[i].month()) continue;
+            ++n;
+            if (isGstType) {
+                const bool partyDr = (v.type == "Sales" || v.type == "DebitNote");
+                for (const core::VoucherEntry& e : v.entries) {
+                    const core::Ledger l = b.ledgerById.value(e.ledgerId);
+                    if (e.isDebit == partyDr) c += e.amount;
+                    else if (!l.taxKind.isEmpty() && l.taxKind != "TDS") bb += e.amount;
+                    else a += e.amount;
+                }
+            } else {
+                for (const core::VoucherEntry& e : v.entries) (e.isDebit ? a : bb) += e.amount;
+            }
+        }
+        const QString tgt = "month:" + months[i].toString(Qt::ISODate);
+        put(i, 0, months[i].toString("MMMM yyyy"), false, false, tgt);
+        put(i, 1, n ? QString::number(n) : QString(), false, true, tgt);
+        put(i, 2, amountText(a), false, true, tgt);
+        put(i, 3, amountText(bb), false, true, tgt);
+        if (isGstType) put(i, 4, amountText(c), false, true, tgt);
+        gA += a; gB += bb; gC += c; gN += n;
+    }
+    const int t = months.size() + 1;
+    put(t, 0, tr("Grand Total"), true);
+    put(t, 1, QString::number(gN), true, true);
+    put(t, 2, amountText(gA), true, true);
+    put(t, 3, amountText(gB), true, true);
+    if (isGstType) put(t, 4, amountText(gC), true, true);
+    setSpacerRow(months.size());
+}
+
 void VoucherRegisterScreen::drill(const QString& target) {
+    if (target.startsWith("month:")) {
+        emit openScreen(new VoucherRegisterScreen(m_session, m_vchType, nullptr, QDate::fromString(target.mid(6), Qt::ISODate)));
+        return;
+    }
     if (!target.startsWith("voucher:")) return;
     const auto it = m_vouchers.constFind(target.mid(8));
     if (it != m_vouchers.constEnd()) emit openScreen(new VoucherScreen(m_session, *it));

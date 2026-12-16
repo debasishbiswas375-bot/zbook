@@ -2,6 +2,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -24,6 +25,7 @@ ReportScreen::ReportScreen(storage::CompanySession* session, QWidget* parent) : 
     l->setSpacing(0);
     m_subtitle = new QLabel;
     m_subtitle->setObjectName("reportSubtitle");
+    m_subtitle->setAlignment(Qt::AlignCenter);
     l->addWidget(m_subtitle);
 
     m_table = new QTableWidget;
@@ -34,6 +36,7 @@ ReportScreen::ReportScreen(storage::CompanySession* session, QWidget* parent) : 
     m_table->setShowGrid(false);
     m_table->verticalHeader()->hide();
     l->addWidget(m_table, 1);
+    m_table->viewport()->installEventFilter(this);
 
     connect(m_table, &QTableWidget::itemActivated, this, [this](QTableWidgetItem* it) {
         const QString t = it->data(Qt::UserRole).toString();
@@ -53,6 +56,7 @@ QList<ButtonSpec> ReportScreen::buttons() {
 void ReportScreen::onShown() {
     reload();
     applyReportConfig();
+    fitSpacerRow();
     m_table->setFocus();
     if (m_table->rowCount() > 0 && !m_table->currentItem()) m_table->setCurrentCell(0, 0);
 }
@@ -63,8 +67,8 @@ core::Books ReportScreen::loadBooks() {
         m_session->periodFrom = QDate(y, 4, 1);
         m_session->periodTo = QDate(y + 1, 3, 31);
     }
-    m_subtitle->setText(QString("%1     |     %2  to  %3")
-        .arg(m_session->manifest().companyName, m_session->periodFrom.toString("d-MMM-yyyy"), m_session->periodTo.toString("d-MMM-yyyy")));
+    m_subtitle->setText(QString("%1\n%2  to  %3")
+        .arg(m_session->manifest().companyName, m_session->periodFrom.toString("d-MMM-yy"), m_session->periodTo.toString("d-MMM-yy")));
     return core::Books::load(m_session->groups(), m_session->ledgers(), m_session->vouchers(),
                              m_session->periodFrom, m_session->periodTo,
                              &m_session->stockGroups(), &m_session->units(), &m_session->stockItems(),
@@ -72,6 +76,7 @@ core::Books ReportScreen::loadBooks() {
 }
 
 void ReportScreen::setHeaders(const QStringList& labels, const QVector<int>& stretchColumns) {
+    m_spacerRow = -1;
     m_table->clear();
     m_table->setRowCount(0);
     m_table->setColumnCount(labels.size());
@@ -118,6 +123,8 @@ void ReportScreen::choosePeriod() {
         m_session->periodFrom = a;
         m_session->periodTo = b;
         reload();
+        applyReportConfig();
+        fitSpacerRow();
         m_table->setFocus();
         return;
     }
@@ -226,6 +233,7 @@ void ReportScreen::openConfigure() {
     m_session->saveProfile(prof, &err);
     reload();
     applyReportConfig();
+    fitSpacerRow();
 }
 
 void ReportScreen::applyReportConfig() {
@@ -249,10 +257,33 @@ void ReportScreen::applyReportConfig() {
                 if (it && !it->text().trimmed().isEmpty() && it->text().trimmed() != "0.00") { anyNum = true; break; }
             }
             auto* first = m_table->item(r, 0);
-            const bool keep = anyNum || (first && first->font().bold());
-            m_table->setRowHidden(r, !keep);
+            const bool keep = anyNum || (first && (first->font().bold() || first->data(Qt::UserRole).toString().startsWith("month:")));
+            m_table->setRowHidden(r, !keep && r != m_spacerRow);
         }
     } else {
         for (int r = 0; r < m_table->rowCount(); ++r) m_table->setRowHidden(r, false);
     }
+}
+
+void ReportScreen::setSpacerRow(int row) {
+    m_spacerRow = row;
+    for (int c = 0; c < m_table->columnCount(); ++c) {
+        auto* it = new QTableWidgetItem;
+        it->setFlags(Qt::NoItemFlags);
+        m_table->setItem(row, c, it);
+    }
+}
+
+void ReportScreen::fitSpacerRow() {
+    if (m_spacerRow < 0 || m_spacerRow >= m_table->rowCount()) return;
+    int used = 0;
+    for (int r = 0; r < m_table->rowCount(); ++r)
+        if (r != m_spacerRow && !m_table->isRowHidden(r)) used += m_table->rowHeight(r);
+    // A height of 0 is clamped by Qt to the minimum section size, which is fine when the report is already long.
+    m_table->setRowHeight(m_spacerRow, qMax(0, m_table->viewport()->height() - used));
+}
+
+bool ReportScreen::eventFilter(QObject* obj, QEvent* ev) {
+    if (obj == m_table->viewport() && ev->type() == QEvent::Resize) fitSpacerRow();
+    return Screen::eventFilter(obj, ev);
 }

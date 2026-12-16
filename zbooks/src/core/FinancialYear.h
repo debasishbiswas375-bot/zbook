@@ -35,6 +35,12 @@ inline bool parseVoucherDate(const QString& text, const QDate& ref, QDate* out) 
     int m = ref.month(), y = ref.year();
     if (p.size() >= 2) {
         m = p[1].toInt(&ok);
+        if (!ok) {                                    // month name, as Tally shows it: 14-Dec-26
+            static const char* const kMonths[] = {"jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"};
+            const QString name = p[1].toLower();
+            for (int i = 0; i < 12 && !ok; ++i)
+                if (name.size() >= 3 && name.startsWith(QLatin1String(kMonths[i]))) { m = i + 1; ok = true; }
+        }
         if (!ok) return false;
         if (p.size() == 3) {
             y = p[2].toInt(&ok);

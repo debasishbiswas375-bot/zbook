@@ -216,15 +216,15 @@ ShortcutsHelpDialog::ShortcutsHelpDialog(QWidget* parent) : QDialog(parent) {
     v->setContentsMargins(0, 0, 0, 10);
     v->setSpacing(8);
 
-    auto* header = new QLabel(tr("TallyPrime Keyboard Shortcuts"));
+    auto* header = new QLabel(tr("Keyboard Shortcuts"));
     header->setObjectName("gatewayHeader");
     v->addWidget(header);
 
     struct Row { const char* key; const char* desc; };
     const Row rows[] = {
         {"Alt + G",       "Go To: jump to any report, ledger account, or voucher"},
-        {"D  A  S / P",   "Gateway -> Display (D) -> Account Books (A) -> Sales (S) / Purchase (P) Register"},
-        {"D  O  G",       "Gateway -> Display (D) -> Statutory (O) -> GST Reports (G -> 1/2/3/9/E)"},
+        {"D  A  S / P",   "Home -> Display (D) -> Account Books (A) -> Sales (S) / Purchase (P) Register"},
+        {"D  O  G",       "Home -> Display (D) -> Statutory (O) -> GST Reports (G -> 1/2/3/9/E)"},
         {"D  O  T / S / I","TDS (D O T)  |  Outstandings/Interest (D S O/I)  |  Inventory/Godowns (D I S/L/B)"},
         {"N / K / H",     "Gateway: Banking (N), Day Book (K), Chart of Accounts (H)"},
         {"F2 / Alt + F2", "Change Date (F2) or Period (Alt+F2)"},

@@ -46,7 +46,7 @@
 #include "ui/VoucherScreen.h"
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
-    setWindowTitle("ZBooks Prime");
+    setWindowTitle("ZBooks");
     setWindowIcon(QIcon(QStringLiteral(":/logo.png")));
     setMinimumSize(1020, 700);
 
@@ -83,14 +83,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     auto* brandCol = new QVBoxLayout;
     brandCol->setSpacing(1);
-    auto* brandTitle = new QLabel("ZBooksPrime");
+    auto* brandTitle = new QLabel("ZBooks");
     brandTitle->setObjectName("brandTitle");
-    auto* badge = new QLabel("GOLD");
-    badge->setObjectName("brandBadge");
-    badge->setFixedWidth(48);
-    badge->setAlignment(Qt::AlignCenter);
     brandCol->addWidget(brandTitle);
-    brandCol->addWidget(badge);
     brandRow->addLayout(brandCol);
     th->addLayout(brandRow);
     th->addSpacing(12);
@@ -102,15 +97,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         return b;
     };
 
-    m_companyMenuBtn = makeTopBtn(tr("K: Company"));
-    m_dataBtn        = makeTopBtn(tr("Y: Data"));
-    m_syncBtn        = makeTopBtn(tr("Z: Exchange"));
-    auto* goToBtn    = makeTopBtn(tr("G: Go To"), "goToBtn");
-    m_importBtn      = makeTopBtn(tr("O: Import"));
-    m_exportBtn      = makeTopBtn(tr("E: Export"));
-    m_shareBtn       = makeTopBtn(tr("M: Share"));
-    m_printBtn       = makeTopBtn(tr("P: Print"));
-    m_helpBtn        = makeTopBtn(tr("F1: Help"));
+    m_companyMenuBtn = makeTopBtn(tr("Company"));
+    m_dataBtn        = makeTopBtn(tr("Data"));
+    m_syncBtn        = makeTopBtn(tr("Exchange"));
+    auto* goToBtn    = makeTopBtn(tr("Search / Jump  (Alt+G)"), "goToBtn");
+    m_importBtn      = makeTopBtn(tr("Import"));
+    m_exportBtn      = makeTopBtn(tr("Export"));
+    m_shareBtn       = makeTopBtn(tr("Share"));
+    m_printBtn       = makeTopBtn(tr("Print"));
+    m_helpBtn        = makeTopBtn(tr("Help"));
 
     th->addWidget(m_companyMenuBtn);
     th->addWidget(m_dataBtn);
@@ -146,7 +141,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     subBar->setFixedHeight(26);
     auto* sbh = new QHBoxLayout(subBar);
     sbh->setContentsMargins(6, 0, 4, 0);
-    m_subHeaderTitle = new QLabel(tr("Gateway of ZBooks"));
+    m_subHeaderTitle = new QLabel(tr("Home"));
     m_subHeaderTitle->setObjectName("subHeaderTitle");
     m_subHeaderClose = new QPushButton("×");
     m_subHeaderClose->setObjectName("subHeaderClose");
@@ -162,8 +157,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     mid->setSpacing(0);
     m_stack = new QStackedWidget;
     m_bar = new ButtonBar;
-    mid->addWidget(m_stack, 1);
     mid->addWidget(m_bar);
+    mid->addWidget(m_stack, 1);
     col->addLayout(mid, 1);
 
     // ---- Bottom TallyPrime status / breadcrumb bar ----
@@ -171,7 +166,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar->setObjectName("statusBar");
     auto* sh = new QHBoxLayout(statusBar);
     sh->setContentsMargins(0, 0, 0, 0);
-    m_breadcrumb = new QLabel(tr("Gateway of ZBooks"));
+    m_breadcrumb = new QLabel(tr("Home"));
     m_breadcrumb->setObjectName("statusBreadcrumb");
     auto* hint = new QLabel(tr("Esc / Q: Back   |   Alt+G: Go To   |   F3: Company   |   Alt+F2: Period   |   F11: Features   |   Ctrl+Q: Quit"));
     hint->setObjectName("statusHint");
@@ -530,7 +525,7 @@ void MainWindow::openExchangeMenu() {
     menu.addAction(tr("GSTR-&9 Annual Summary"),          this, [this] { handleAction("rep.gstr9"); });
     menu.addAction(tr("&e-Invoice & e-Way Bill Register"),this, [this] { handleAction("rep.einv"); });
     menu.addSeparator();
-    menu.addAction(tr("&TallyPrime Live Sync (Port 9000)..."), this, [this] { openTallyConnect(); });
+    menu.addAction(tr("&Live Sync with Tally (Port 9000)..."), this, [this] { openTallyConnect(); });
     if (m_syncBtn) menu.exec(m_syncBtn->mapToGlobal(QPoint(0, m_syncBtn->height())));
     else           menu.exec(QCursor::pos());
 }
@@ -551,7 +546,7 @@ void MainWindow::openDataMenu() {
 
 void MainWindow::openImportMenu() {
     QMenu menu(this);
-    menu.addAction(tr("&TallyPrime Live Sync (Port 9000)..."), this, [this] { openTallyConnect(); });
+    menu.addAction(tr("&Live Sync with Tally (Port 9000)..."), this, [this] { openTallyConnect(); });
     menu.addAction(tr("Import Tally &XML File..."), this, [this] { openTallyConnect(); });
     QAction* g2 = menu.addAction(tr("&GSTR-2A / 2B JSON Reconciliation..."), this, [this] { handleAction("rep.gstr2"); });
     g2->setEnabled(m_session != nullptr);
